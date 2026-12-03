@@ -1,0 +1,52 @@
+# PiDrop's HTTPS front door. Every value comes from the environment
+# (deploy/.env), so this file holds nothing personal:
+#   PIDROP_DOMAIN  the name devices open, for example drop.example.com
+#   ACME_EMAIL     the Let's Encrypt account email
+#   CF_API_TOKEN   a Cloudflare token with Zone > DNS > Edit on one zone
+{
+	email {$ACME_EMAIL}
+}
+
+{$PIDROP_DOMAIN} {
+	tls {
+		dns cloudflare {env.CF_API_TOKEN}
+		# Check the challenge record through public resolvers. The local DNS
+		# server answers for PIDROP_DOMAIN itself (split-horizon), which can
+		# hide the record from Caddy's propagation check.
+		resolvers 1.1.1.1 1.0.0.1
+	}
+
+	# M0: a hello page proves DNS, the certificate and the LAN-only binding.
+	# In M1 these two handlers become:
+	#   reverse_proxy pidrop:8080 {
+	#   	flush_interval -1
+	#   }
+	# No `encode`: compressing multi-GB binary downloads wastes the Pi's CPU.
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	handle {
+		header Content-Type "text/html; charset=utf-8"
+		respond <<HTML
+			<!doctype html>
+			<html lang="en">
+			<meta charset="utf-8">
+			<meta name="viewport" content="width=device-width, initial-scale=1">
+			<meta name="color-scheme" content="light dark">
+			<title>PiDrop</title>
+			<style>
+			  body { font: 17px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+			         display: grid; place-items: center; min-height: 90vh; margin: 0 1.5rem; }
+			  main { text-align: center; }
+			  h1 { font-size: 2rem; margin: 0 0 .25rem; }
+			  p { margin: 0; opacity: .7; }
+			</style>
+			<main>
+			  <h1>PiDrop</h1>
+			  <p>The server is reachable over HTTPS. The app arrives in M1.</p>
+			</main>
+			</html>
+			HTML 200
+	}
+}

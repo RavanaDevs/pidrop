@@ -1,0 +1,34 @@
+# PiDrop on the server. Copy this folder to /opt/pidrop, create .env from
+# .env.example (chmod 600), then run: docker compose up -d --build
+#
+# M0 runs Caddy alone, serving a hello page. The pidrop service joins in M1.
+name: pidrop
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  caddy:
+    build: { context: ., dockerfile: caddy.Dockerfile }
+    restart: unless-stopped
+    # Published on the LAN IP only. Docker writes its own iptables rules and
+    # bypasses ufw, so this binding is what keeps PiDrop off the internet.
+    # Compose refuses to start if LAN_IP is unset, rather than bind 0.0.0.0.
+    ports:
+      - "${LAN_IP:?set LAN_IP in .env}:80:80"
+      - "${LAN_IP}:443:443"
+      - "${LAN_IP}:443:443/udp"
+    environment:
+      PIDROP_DOMAIN: ${PIDROP_DOMAIN:?set PIDROP_DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+      CF_API_TOKEN: ${CF_API_TOKEN:?set CF_API_TOKEN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging: *logging
+
+volumes:
+  caddy_data:
+  caddy_config:

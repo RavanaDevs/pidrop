@@ -1,0 +1,53 @@
+name: Bug report
+description: Something does not work the way it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please remove personal values (your domain, LAN
+        addresses, device names, tokens) from anything you paste.
+        For a security problem, do not file an issue: see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. On the laptop, drag a 3 GB file onto the phone's bubble
+        2. Turn Wi-Fi off at about 50%
+        3. ...
+    validations:
+      required: true
+  - type: checkboxes
+    id: devices
+    attributes:
+      label: Devices involved
+      options:
+        - label: Windows
+        - label: macOS
+        - label: iPhone or iPad
+        - label: Android
+        - label: Linux desktop
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and how PiDrop was opened
+      placeholder: Edge, installed app; Safari, Home Screen app; ...
+  - type: input
+    id: version
+    attributes:
+      label: PiDrop version
+      placeholder: v0.1.0, or a commit SHA
+  - type: textarea
+    id: logs
+    attributes:
+      label: Server logs
+      description: Output of `docker compose logs pidrop` around the time of the problem.
+      render: shell

@@ -1,0 +1,15 @@
+{
+  "name": "pidrop-repo-tools",
+  "private": true,
+  "description": "Repository tooling only: commit message checks and git hooks. The web app lives in web/.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "prepare": "lefthook install"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "lefthook": "^2.2.4"
+  }
+}

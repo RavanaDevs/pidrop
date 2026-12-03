@@ -1,0 +1,27 @@
+# Secrets and personal values. Only deploy/.env.example is committed.
+.env
+.env.*
+!.env.example
+
+# Build output
+dist/
+bin/
+coverage/
+
+# Dependencies
+node_modules/
+
+# SQLite databases and their WAL files
+*.db
+*.db-wal
+*.db-shm
+
+# Test output
+test-results/
+playwright-report/
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

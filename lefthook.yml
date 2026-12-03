@@ -1,0 +1,18 @@
+# Git hooks. `npm install` installs them (see "prepare" in package.json).
+
+commit-msg:
+  commands:
+    commitlint:
+      run: npx --no -- commitlint --edit {1}
+
+pre-commit:
+  commands:
+    gitleaks:
+      # The repository is public: a secret in a pushed branch is already
+      # leaked, so the check runs before the commit exists, not only in CI.
+      run: |
+        if ! command -v gitleaks >/dev/null 2>&1; then
+          echo "gitleaks is not installed. Install it (brew install gitleaks) and commit again."
+          exit 1
+        fi
+        gitleaks git --pre-commit --staged --redact --no-banner --verbose
