@@ -1,6 +1,7 @@
 # Keeps a release PR open with the next version and CHANGELOG.md, and tags
-# the release when that PR is merged. Needs "Allow GitHub Actions to create
-# and approve pull requests" under Settings > Actions > General.
+# the release when that PR is merged; then publishes the images. Needs
+# "Allow GitHub Actions to create and approve pull requests" under
+# Settings > Actions > General.
 name: Release
 
 on:
@@ -8,15 +9,31 @@ on:
     branches: [main]
 
 permissions:
-  contents: write
-  issues: write
-  pull-requests: write
+  contents: read
 
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        id: release
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+  image:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}

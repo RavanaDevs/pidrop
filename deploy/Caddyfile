@@ -16,37 +16,11 @@
 		resolvers 1.1.1.1 1.0.0.1
 	}
 
-	# M0: a hello page proves DNS, the certificate and the LAN-only binding.
-	# In M1 these two handlers become:
-	#   reverse_proxy pidrop:8080 {
-	#   	flush_interval -1
-	#   }
-	# No `encode`: compressing multi-GB binary downloads wastes the Pi's CPU.
-	handle /healthz {
-		respond "ok" 200
-	}
-
-	handle {
-		header Content-Type "text/html; charset=utf-8"
-		respond <<HTML
-			<!doctype html>
-			<html lang="en">
-			<meta charset="utf-8">
-			<meta name="viewport" content="width=device-width, initial-scale=1">
-			<meta name="color-scheme" content="light dark">
-			<title>PiDrop</title>
-			<style>
-			  body { font: 17px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
-			         display: grid; place-items: center; min-height: 90vh; margin: 0 1.5rem; }
-			  main { text-align: center; }
-			  h1 { font-size: 2rem; margin: 0 0 .25rem; }
-			  p { margin: 0; opacity: .7; }
-			</style>
-			<main>
-			  <h1>PiDrop</h1>
-			  <p>The server is reachable over HTTPS. The app arrives in M1.</p>
-			</main>
-			</html>
-			HTML 200
+	# Everything goes to the PiDrop server, WebSocket upgrades included.
+	# flush_interval -1 streams responses (downloads, progress) without
+	# buffering. No `encode`: compressing multi-GB binary downloads wastes
+	# the Pi's CPU for no gain.
+	reverse_proxy pidrop:8080 {
+		flush_interval -1
 	}
 }
