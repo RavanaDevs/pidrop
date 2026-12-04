@@ -3,13 +3,17 @@
 .env.*
 !.env.example
 
-# Build output
-dist/
+# Build output. web/dist/.gitkeep stays, so the Go embed always has a file.
+web/dist/*
+!web/dist/.gitkeep
 bin/
 coverage/
 
 # Dependencies
 node_modules/
+
+# Local data from `make dev`
+.dev-data/
 
 # SQLite databases and their WAL files
 *.db

@@ -1,0 +1,76 @@
+import { create } from 'zustand'
+import type { Device, PairRequest } from '../lib/types'
+
+export interface Toast {
+  id: number
+  title: string
+  body?: string
+  tone?: 'info' | 'error'
+  action?: { label: string; run: () => void }
+}
+
+interface LiveState {
+  /** Every paired device with its online state, from the WebSocket. */
+  devices: Device[]
+  connected: boolean
+  /** Upload progress: transfer id → item id → bytes on the server. */
+  progress: Record<string, Record<string, number>>
+  /** Devices asking to join, shown on owner devices. */
+  pairRequests: PairRequest[]
+  toasts: Toast[]
+
+  setDevices: (devices: Device[]) => void
+  setConnected: (connected: boolean) => void
+  setProgress: (transferId: string, itemId: string, bytes: number) => void
+  clearProgress: (transferId: string) => void
+  setPairRequests: (requests: PairRequest[]) => void
+  addPairRequest: (request: PairRequest) => void
+  removePairRequest: (id: string) => void
+  toast: (toast: Omit<Toast, 'id'>) => void
+  dismiss: (id: number) => void
+}
+
+let nextToast = 1
+
+/**
+ * When to drop a pairing request from the screen. Clamped, so a device whose
+ * clock disagrees with the server's neither hides it at once nor keeps it
+ * long after the server has expired it (2 minutes).
+ */
+function expiryDelay(expiresAt: number): number {
+  return Math.min(Math.max(expiresAt - Date.now(), 5000), 120_000)
+}
+
+export const useLive = create<LiveState>()((set, get) => ({
+  devices: [],
+  connected: false,
+  progress: {},
+  pairRequests: [],
+  toasts: [],
+
+  setDevices: (devices) => set({ devices }),
+  setConnected: (connected) => set({ connected }),
+  setProgress: (transferId, itemId, bytes) =>
+    set((s) => ({ progress: { ...s.progress, [transferId]: { ...s.progress[transferId], [itemId]: bytes } } })),
+  clearProgress: (transferId) =>
+    set((s) => {
+      const progress = { ...s.progress }
+      delete progress[transferId]
+      return { progress }
+    }),
+  setPairRequests: (pairRequests) => {
+    set({ pairRequests })
+    for (const r of pairRequests) setTimeout(() => get().removePairRequest(r.id), expiryDelay(r.expiresAt))
+  },
+  addPairRequest: (r) => {
+    set((s) => ({ pairRequests: [...s.pairRequests.filter((p) => p.id !== r.id), r] }))
+    setTimeout(() => get().removePairRequest(r.id), expiryDelay(r.expiresAt))
+  },
+  removePairRequest: (id) => set((s) => ({ pairRequests: s.pairRequests.filter((p) => p.id !== id) })),
+  toast: (t) => {
+    const id = nextToast++
+    set((s) => ({ toasts: [...s.toasts.slice(-3), { ...t, id }] }))
+    setTimeout(() => set((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) })), t.action ? 12000 : 5000)
+  },
+  dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+}))

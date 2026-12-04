@@ -8,9 +8,10 @@ network. Every device uses the same installable web app. The Pi holds each file
 until the receiving device collects it, so a sleeping laptop still gets the
 file when it wakes up.
 
-> **Status: early development.** The repository is at milestone M0
-> (foundations): repository tooling, CI, and an HTTPS front door on the LAN.
-> There is no app to install yet. See the [roadmap](#roadmap).
+> **Status: early development.** Milestone M1 (core send and receive) works:
+> pairing, a live device list, resumable uploads, an inbox, and text and
+> links. The interface is deliberately plain; the AirDrop feel, share menus
+> and the iPhone Shortcut arrive in M2. See the [roadmap](#roadmap).
 
 ## What it will do
 
@@ -64,8 +65,29 @@ serves the React web app from the same binary.
 
 ## Getting started
 
-The app itself arrives in milestone M1. Today you can set up the server side:
-storage, DNS and HTTPS. Follow [docs/pi-setup.md](docs/pi-setup.md).
+Follow [docs/pi-setup.md](docs/pi-setup.md). In short:
+
+1. Put the data on an SSD, point a name you own at the server's LAN address,
+   and give Caddy a Cloudflare token so it can get a certificate.
+2. Copy `deploy/` to the server, fill in `deploy/.env`, and run
+   `docker compose up -d`.
+3. Open the setup link from `docker compose logs pidrop` on your first
+   device. Add the rest from there: phones scan a QR code, laptops show a
+   4-digit code you allow.
+
+## Development
+
+You need Go (see `go.mod`), Node.js LTS, and Docker.
+
+```bash
+make setup   # tooling, git hooks, web dependencies
+make dev     # server + web app with live reload at http://localhost:5173
+make test    # Go and web tests
+```
+
+`make dev` prints a setup link; open it to make your browser the first device.
+To try a second device, open the app at `http://127.0.0.1:5173` (a different
+host, so a separate cookie) and pair it. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Roadmap
 

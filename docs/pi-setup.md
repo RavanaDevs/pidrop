@@ -1,12 +1,12 @@
-# Server setup: storage, DNS and HTTPS
+# Server setup: storage, DNS, HTTPS and PiDrop
 
 This guide prepares the machine that runs PiDrop. It is written for a
 Raspberry Pi 4 that is also the home router, but any Linux box on your LAN
 with Docker works the same way.
 
 At the end, every device on your Wi-Fi opens `https://drop.example.com` and
-sees a padlock with no warning, while the same address does not answer from
-outside your network.
+sees PiDrop with a padlock and no warning, while the same address does not
+answer from outside your network.
 
 Replace these example values with your own everywhere below:
 
@@ -40,16 +40,18 @@ If the disk has no partition yet, create one first:
 sudo parted /dev/sda --script mklabel gpt mkpart pidrop ext4 0% 100%
 ```
 
-Format, mount, and create PiDrop's folders:
+Format, mount, and hand the folder to PiDrop:
 
 ```bash
 sudo mkfs.ext4 -L pidrop /dev/sda1
 sudo mkdir -p /srv/pidrop
 echo 'LABEL=pidrop /srv/pidrop ext4 defaults,noatime,nofail 0 2' | sudo tee -a /etc/fstab
 sudo mount -a
-sudo mkdir -p /srv/pidrop/{data,db,backups}
 sudo chown -R 65532:65532 /srv/pidrop   # the nonroot user in the PiDrop image
 ```
+
+PiDrop creates its own folders inside: `db/` for the database and `files/`
+for uploads, each named by an id, never by the sender's file name.
 
 `nofail` lets the machine boot even if the SSD is unplugged. Since this
 machine is also the router, that matters.
@@ -94,7 +96,7 @@ them, add a public record in Cloudflare:
 A private address in public DNS is harmless: it only leads anywhere from
 inside your own network.
 
-## 4. Caddy
+## 4. Caddy and PiDrop
 
 Copy the `deploy/` folder to the server, at `/opt/pidrop`. From a clone of
 this repository on your laptop, with an SSH alias `pi` for the server:
@@ -113,12 +115,20 @@ chmod 600 .env
 nano .env      # PIDROP_DOMAIN, LAN_IP, ACME_EMAIL, CF_API_TOKEN
 ```
 
-Build Caddy with the Cloudflare module and start it. The first build takes a
-few minutes on a Pi:
+Start both containers. Compose builds Caddy with the Cloudflare module (a
+few minutes on a Pi, the first time) and pulls the PiDrop image named by
+`PIDROP_IMAGE`:
 
 ```bash
 docker compose up -d --build
 docker compose logs -f caddy   # wait for "certificate obtained successfully"
+```
+
+Until the first release is published to GHCR, build the image on your laptop
+and copy it over instead. From the repository:
+
+```bash
+make deploy PI=pi   # builds linux/arm64, loads it on the Pi, restarts PiDrop
 ```
 
 Caddy publishes its ports on `LAN_IP` only. Docker writes its own iptables
@@ -128,8 +138,8 @@ refuses to start if `LAN_IP` is empty, rather than listen on every interface.
 ## 5. Check it
 
 - [ ] On each device (laptop, Mac, phone), open
-      `https://drop.example.com/healthz`. It must show `ok` with a padlock and
-      no warning.
+      `https://drop.example.com/healthz`. It must show `"status":"ok"` with a
+      padlock and no warning.
 - [ ] On the server, `sudo ss -tlnp | grep -E ':(80|443) '` shows the LAN IP,
       not `0.0.0.0`.
 - [ ] From outside your network (a phone on mobile data, with Wi-Fi off), the
@@ -152,6 +162,26 @@ iperf3 -c 192.168.1.1 -t 20 -R
 
 On a phone, use any iperf3 client app with the same address. Write the
 numbers down: they are the ceiling for every PiDrop transfer.
+
+## 6. Pair your devices
+
+On first start PiDrop logs a one-time setup link:
+
+```bash
+docker compose logs pidrop | grep -i "setup link"
+```
+
+1. Open that link on your laptop. It becomes your first device, and the link
+   stops working. If it expired (after 24 hours) or got lost, print a fresh
+   one with `docker compose exec pidrop /pidrop setup-link`.
+2. **Phone:** on the laptop, tap **Add device** and scan the QR code with the
+   phone's camera. It is paired at once.
+3. **Another computer:** open `https://drop.example.com` on it. It shows a
+   4-digit code; every open paired device asks "Allow ... to join?" with the
+   same code. Tap **Allow**.
+
+On an iPhone, add PiDrop to the Home Screen (Share, then Add to Home Screen)
+and pair from the Home Screen app: its storage is kept apart from Safari's.
 
 ## Other DNS providers
 
