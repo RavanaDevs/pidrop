@@ -44,7 +44,8 @@ In the Shortcuts app, create a new shortcut named **Send to PiDrop**.
    MacBook."
 
 Shortcuts sync through iCloud, so with the same Apple ID the Shortcut also
-appears on your Mac.
+appears on your Mac. With **Use as Quick Action** on, it shows in Finder:
+right-click a file, then **Quick Actions › Send to PiDrop**.
 
 ## What the endpoints accept
 

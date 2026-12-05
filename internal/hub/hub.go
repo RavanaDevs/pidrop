@@ -27,6 +27,7 @@ const (
 
 type client struct {
 	deviceID string
+	role     string // owner | guest: decides which presence list it gets
 	conn     *websocket.Conn
 	send     chan []byte
 	cancel   context.CancelFunc
@@ -41,9 +42,9 @@ type Hub struct {
 	mu      sync.Mutex
 	clients map[string]map[*client]struct{}
 
-	// Presence builds the "presence" payload. It is called without the
-	// hub's lock held, so it may call Online.
-	Presence func(ctx context.Context) (any, error)
+	// Presence builds the "presence" payload for a viewer with the given
+	// role. It is called without the hub's lock held, so it may call Online.
+	Presence func(ctx context.Context, role string) (any, error)
 }
 
 // New returns a hub that accepts WebSocket connections from the given
@@ -53,13 +54,13 @@ func New(log *slog.Logger, originPatterns ...string) *Hub {
 }
 
 // Serve upgrades the request and runs the connection until it closes.
-func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, deviceID string) {
+func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, deviceID, role string) {
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: h.origins})
 	if err != nil {
 		return // Accept has already written the error response.
 	}
 	ctx, cancel := context.WithCancel(r.Context())
-	c := &client{deviceID: deviceID, conn: conn, send: make(chan []byte, sendBuffer), cancel: cancel}
+	c := &client{deviceID: deviceID, role: role, conn: conn, send: make(chan []byte, sendBuffer), cancel: cancel}
 
 	if first := h.add(c); first {
 		h.BroadcastPresence(ctx)
@@ -201,11 +202,11 @@ func (h *Hub) Broadcast(typ string, data any) {
 	}
 }
 
-func (h *Hub) presence(ctx context.Context) ([]byte, bool) {
+func (h *Hub) presence(ctx context.Context, role string) ([]byte, bool) {
 	if h.Presence == nil {
 		return nil, false
 	}
-	p, err := h.Presence(ctx)
+	p, err := h.Presence(ctx, role)
 	if err != nil {
 		h.log.Error("build presence", "err", err)
 		return nil, false
@@ -219,24 +220,29 @@ func (h *Hub) presence(ctx context.Context) ([]byte, bool) {
 }
 
 func (h *Hub) sendPresence(ctx context.Context, c *client) {
-	if msg, ok := h.presence(ctx); ok {
+	if msg, ok := h.presence(ctx, c.role); ok {
 		h.mu.Lock()
 		h.enqueue(c, msg)
 		h.mu.Unlock()
 	}
 }
 
-// BroadcastPresence sends the current device list to every connection.
+// BroadcastPresence sends the current device list to every connection,
+// each getting the list its role may see.
 func (h *Hub) BroadcastPresence(ctx context.Context) {
-	msg, ok := h.presence(ctx)
-	if !ok {
-		return
+	msgs := map[string][]byte{}
+	for _, role := range []string{"owner", "guest"} {
+		if msg, ok := h.presence(ctx, role); ok {
+			msgs[role] = msg
+		}
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, set := range h.clients {
 		for c := range set {
-			h.enqueue(c, msg)
+			if msg := msgs[c.role]; msg != nil {
+				h.enqueue(c, msg)
+			}
 		}
 	}
 }

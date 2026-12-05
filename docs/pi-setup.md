@@ -183,6 +183,47 @@ docker compose logs pidrop | grep -i "setup link"
 On an iPhone, add PiDrop to the Home Screen (Share, then Add to Home Screen)
 and pair from the Home Screen app: its storage is kept apart from Safari's.
 
+## 7. Notifications
+
+Notifications tell a device about a drop while PiDrop is closed. They need
+a key pair, made once. On the server:
+
+```bash
+cd /opt/pidrop
+docker compose run --rm --entrypoint /pidrop pidrop vapid-keys
+```
+
+Paste the two lines it prints (`VAPID_PUBLIC=...`, `VAPID_PRIVATE=...`) into
+`.env`, then restart PiDrop:
+
+```bash
+docker compose up -d pidrop
+```
+
+Never change these keys afterwards: new keys silently break every device's
+notifications until it turns them on again.
+
+Then, on each device, open **Settings › Notifications › Turn on**. On an
+iPhone this works in the Home Screen app, on iOS 16.4 or later. On Windows,
+Edge must be allowed to run in the background for notifications to arrive
+while it is closed.
+
+Only a small encrypted ping leaves your network, through the push service of
+the device's browser (Apple, Google or Microsoft). The file itself stays on
+the Pi until the device collects it.
+
+## 8. Auto-save and guests
+
+- **Auto-save (Chrome and Edge on a computer):** Settings › Saving received
+  files › Choose folder. Pick or make a PiDrop folder in Downloads. Files
+  from your own devices then save there by themselves, including ones that
+  arrived while the computer was closed. A second file with the same name
+  becomes "name (2)".
+- **Guests:** Settings › Guests › Everyone for 10 minutes. For those 10
+  minutes, anyone on your Wi-Fi who opens the PiDrop address can join as a
+  guest for an hour. Guests see only your devices, and you accept or decline
+  everything they send.
+
 ## Other DNS providers
 
 Caddy has DNS modules for most providers; the list is at

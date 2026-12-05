@@ -19,6 +19,7 @@ import (
 	"github.com/RavanaDevs/pidrop/internal/devices"
 	"github.com/RavanaDevs/pidrop/internal/hub"
 	"github.com/RavanaDevs/pidrop/internal/pairing"
+	"github.com/RavanaDevs/pidrop/internal/push"
 	"github.com/RavanaDevs/pidrop/internal/transfers"
 )
 
@@ -30,6 +31,7 @@ type Server struct {
 	Pairing   *pairing.Service
 	Devices   *devices.Service
 	Transfers *transfers.Service
+	Push      *push.Service
 	Uploads   http.Handler
 	Web       fs.FS // the built web app; may hold only a placeholder
 	Log       *slog.Logger
@@ -69,6 +71,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/devices/me/shortcut", s.owner(s.shortcutIssue))
 	mux.HandleFunc("DELETE /api/devices/me/shortcut", s.owner(s.shortcutRevoke))
 
+	mux.HandleFunc("GET /api/visibility", s.visibilityGet)
+	mux.HandleFunc("POST /api/visibility", s.owner(s.visibilitySet))
+	mux.HandleFunc("POST /api/guests", s.guestJoin)
+
+	mux.HandleFunc("GET /api/push/key", s.device(s.pushKey))
+	mux.HandleFunc("POST /api/push/subscribe", s.owner(s.pushSubscribe))
+	mux.HandleFunc("DELETE /api/push/subscribe", s.owner(s.pushUnsubscribe))
+
 	mux.HandleFunc("GET /api/quick/targets", s.quickTargetsList)
 	mux.HandleFunc("POST /api/quick/send", s.quickSend)
 
@@ -76,12 +86,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/transfers", s.device(s.transferList))
 	mux.HandleFunc("GET /api/transfers/{id}", s.device(s.transferGet))
 	mux.HandleFunc("POST /api/transfers/{id}/delivered", s.device(s.transferDelivered))
+	mux.HandleFunc("POST /api/transfers/{id}/accept", s.device(s.transferDecide(true)))
+	mux.HandleFunc("POST /api/transfers/{id}/decline", s.device(s.transferDecide(false)))
 	mux.HandleFunc("DELETE /api/transfers/{id}", s.device(s.transferDelete))
 	mux.HandleFunc("GET /api/items/{id}/content", s.device(s.itemContent))
 	mux.Handle("/api/uploads/", s.Uploads)
 
 	mux.HandleFunc("GET /ws", s.device(func(w http.ResponseWriter, r *http.Request, d *db.Device) {
-		s.Hub.Serve(w, r, d.ID)
+		s.Hub.Serve(w, r, d.ID, d.Role)
 	}))
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { s.fail(w, apperr.NotFound) })

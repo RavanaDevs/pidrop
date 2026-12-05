@@ -38,6 +38,10 @@ services:
       PIDROP_RETENTION: 24h
       PIDROP_MAX_FILE: 10GB
       PIDROP_MIN_FREE: 10%
+      # Web Push. Empty keys leave notifications off; see docs/pi-setup.md.
+      PIDROP_VAPID_PUBLIC: ${VAPID_PUBLIC:-}
+      PIDROP_VAPID_PRIVATE: ${VAPID_PRIVATE:-}
+      PIDROP_VAPID_SUBJECT: mailto:${ACME_EMAIL}
     volumes:
       # Database and files. Owned by uid 65532, the image's nonroot user.
       - ${PIDROP_DATA:-/srv/pidrop}:/data

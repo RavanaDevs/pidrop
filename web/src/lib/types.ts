@@ -10,6 +10,9 @@ export interface Device {
   createdAt: number
   /** Only on this device's own view of itself. */
   hasShortcut?: boolean
+  hasPush?: boolean
+  /** Guests only: when the guest identity ends. */
+  expiresAt?: number
 }
 
 export interface Item {

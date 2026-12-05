@@ -6,6 +6,7 @@ import { detectPlatform, formatBytes } from '../lib/format'
 import { useInstall } from '../lib/install'
 import type { Device } from '../lib/types'
 import { useLive } from '../state/live'
+import { Guests, Notifications, Saving } from './SettingsM3'
 
 function errorText(e: unknown) {
   return e instanceof ApiError ? e.message : 'That didn’t work. Try again.'
@@ -214,6 +215,21 @@ export function Settings({ me, onBack, onAddDevice }: { me: Device; onBack: () =
       <Section title="Install">
         <Install />
       </Section>
+      {owner && (
+        <Section title="Notifications">
+          <Notifications me={me} />
+        </Section>
+      )}
+      {owner && (
+        <Section title="Saving received files">
+          <Saving />
+        </Section>
+      )}
+      {owner && (
+        <Section title="Guests">
+          <Guests />
+        </Section>
+      )}
       {owner && (
         <Section title="Devices">
           <div className="flex items-center justify-between gap-3">

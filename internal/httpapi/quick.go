@@ -12,7 +12,6 @@ import (
 	"github.com/RavanaDevs/pidrop/internal/apperr"
 	"github.com/RavanaDevs/pidrop/internal/auth"
 	"github.com/RavanaDevs/pidrop/internal/db"
-	"github.com/RavanaDevs/pidrop/internal/devices"
 	"github.com/RavanaDevs/pidrop/internal/transfers"
 )
 
@@ -228,11 +227,4 @@ func (s *Server) quickSend(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = fmt.Fprintf(w, "Sent %s to %s.\n", what, target.label) //nolint:gosec // text/plain with nosniff
-}
-
-// deviceMeView is the device's own view, including its Shortcut state.
-func (s *Server) deviceMeView(d *db.Device) devices.View {
-	v := devices.NewView(d, s.Hub.IsOnline(d.ID))
-	v.HasShortcut = d.HasShortcut
-	return v
 }
