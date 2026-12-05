@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/RavanaDevs/pidrop/compare/v1.1.0...v1.2.0) (2026-12-05)
+
+
+### Features
+
+* add notifications, auto-save and guest mode ([#7](https://github.com/RavanaDevs/pidrop/issues/7)) ([2d44d2a](https://github.com/RavanaDevs/pidrop/commit/2d44d2a22079f741ba1d170bbaad8c9a226684d0))
+
 ## [1.1.0](https://github.com/RavanaDevs/pidrop/compare/v1.0.0...v1.1.0) (2026-12-05)
 
 
