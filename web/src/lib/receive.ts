@@ -1,4 +1,5 @@
 import { api, contentUrl } from './api'
+import { findLink } from './format'
 import type { Transfer } from './types'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -31,6 +32,7 @@ export async function copyText(t: Transfer): Promise<void> {
 }
 
 export async function openLink(t: Transfer): Promise<void> {
-  window.open((t.text ?? '').trim(), '_blank', 'noopener,noreferrer')
+  const link = findLink(t.text ?? '')
+  if (link) window.open(link, '_blank', 'noopener,noreferrer')
   if (t.status === 'ready') await api.delivered(t.id)
 }

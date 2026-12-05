@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { detectPlatform, formatBytes, isLink, summarizeItems, timeAgo } from './format'
+import { detectPlatform, findLink, formatBytes, summarizeItems, timeAgo } from './format'
 import { readRoute } from './route'
 
 describe('formatBytes', () => {
@@ -23,13 +23,13 @@ describe('detectPlatform', () => {
   })
 })
 
-describe('isLink', () => {
-  it('accepts a single http(s) URL only', () => {
-    expect(isLink('https://example.com/a?b=1')).toBe(true)
-    expect(isLink('  http://example.com  ')).toBe(true)
-    expect(isLink('see https://example.com')).toBe(false)
-    expect(isLink('javascript:alert(1)')).toBe(false)
-    expect(isLink('hello')).toBe(false)
+describe('findLink', () => {
+  it('finds the first http(s) link anywhere in the text', () => {
+    expect(findLink('https://example.com/a?b=1')).toBe('https://example.com/a?b=1')
+    expect(findLink('Dinner at 7? https://example.com/menu')).toBe('https://example.com/menu')
+    expect(findLink('See (https://example.com/x).')).toBe('https://example.com/x')
+    expect(findLink('javascript:alert(1)')).toBeNull()
+    expect(findLink('hello')).toBeNull()
   })
 })
 

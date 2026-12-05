@@ -19,14 +19,16 @@ type Device struct {
 	LastSeenAt int64
 	ExpiresAt  int64
 	RevokedAt  int64
+	// HasShortcut is true once a Shortcut token has been issued for this device.
+	HasShortcut bool
 }
 
-const deviceCols = "id, name, platform, role, created_at, last_seen_at, expires_at, revoked_at"
+const deviceCols = "id, name, platform, role, created_at, last_seen_at, expires_at, revoked_at, shortcut_hash IS NOT NULL"
 
 func scanDevice(s interface{ Scan(...any) error }) (*Device, error) {
 	var d Device
 	var lastSeen, expires, revoked sql.NullInt64
-	if err := s.Scan(&d.ID, &d.Name, &d.Platform, &d.Role, &d.CreatedAt, &lastSeen, &expires, &revoked); err != nil {
+	if err := s.Scan(&d.ID, &d.Name, &d.Platform, &d.Role, &d.CreatedAt, &lastSeen, &expires, &revoked, &d.HasShortcut); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -51,6 +53,20 @@ func (q Q) ActiveDeviceByToken(ctx context.Context, tokenHash []byte, now int64)
 		`SELECT `+deviceCols+` FROM devices
 		 WHERE token_hash = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)`,
 		tokenHash, now))
+}
+
+// ActiveDeviceByShortcut finds the unrevoked, unexpired device holding a Shortcut token.
+func (q Q) ActiveDeviceByShortcut(ctx context.Context, tokenHash []byte, now int64) (*Device, error) {
+	return scanDevice(q.q.QueryRowContext(ctx,
+		`SELECT `+deviceCols+` FROM devices
+		 WHERE shortcut_hash = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)`,
+		tokenHash, now))
+}
+
+// SetShortcutHash stores a device's Shortcut token hash, or clears it when hash is nil.
+func (q Q) SetShortcutHash(ctx context.Context, id string, hash []byte) error {
+	_, err := q.q.ExecContext(ctx, `UPDATE devices SET shortcut_hash = ? WHERE id = ?`, hash, id)
+	return err
 }
 
 // DeviceByID finds a device, revoked or not.
@@ -428,6 +444,7 @@ func (q Q) SetItemReceived(ctx context.Context, itemID, transferID string, recei
 }
 
 // CompleteItem marks an item's bytes as all received.
+// It is also used for files that arrive in one piece through /api/quick/send.
 func (q Q) CompleteItem(ctx context.Context, itemID string, now int64) error {
 	_, err := q.q.ExecContext(ctx,
 		`UPDATE items SET received = size_bytes, completed_at = ? WHERE id = ? AND completed_at IS NULL`, now, itemID)

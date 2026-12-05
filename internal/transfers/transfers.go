@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -142,19 +143,30 @@ type CreateRequest struct {
 	Items []NewItem `json:"items"`
 }
 
-// Create starts a drop and offers it to the receiver at once.
-func (s *Service) Create(ctx context.Context, from *db.Device, req CreateRequest) (*View, error) {
-	if req.To == from.ID {
+// target checks that a drop can go to the device with id toID.
+func (s *Service) target(ctx context.Context, from *db.Device, toID string) (*db.Device, error) {
+	if toID == from.ID {
 		return nil, errSelf
 	}
-	to, err := s.DB.Read().DeviceByID(ctx, req.To)
-	now := s.Now()
-	if errors.Is(err, db.ErrNotFound) || (err == nil && (to.RevokedAt != 0 || (to.ExpiresAt != 0 && to.ExpiresAt < now.UnixMilli()))) {
+	to, err := s.DB.Read().DeviceByID(ctx, toID)
+	if errors.Is(err, db.ErrNotFound) || (err == nil && (to.RevokedAt != 0 || (to.ExpiresAt != 0 && to.ExpiresAt < s.Now().UnixMilli()))) {
 		return nil, errNoTarget
 	}
+	return to, err
+}
+
+func (s *Service) tooLarge(name string) error {
+	return apperr.New(http.StatusRequestEntityTooLarge, "file_too_large",
+		fmt.Sprintf("%q is bigger than the %s limit.", name, FormatBytes(s.Cfg.MaxFile)))
+}
+
+// Create starts a drop and offers it to the receiver at once.
+func (s *Service) Create(ctx context.Context, from *db.Device, req CreateRequest) (*View, error) {
+	to, err := s.target(ctx, from, req.To)
 	if err != nil {
 		return nil, err
 	}
+	now := s.Now()
 
 	t := &db.Transfer{
 		ID: ulid.Make().String(), From: from.ID, To: to.ID, Kind: req.Kind,
@@ -183,8 +195,7 @@ func (s *Service) Create(ctx context.Context, from *db.Device, req CreateRequest
 				return nil, apperr.BadRequest("A file size is missing.")
 			}
 			if ni.Size > s.Cfg.MaxFile {
-				return nil, apperr.New(http.StatusRequestEntityTooLarge, "file_too_large",
-					fmt.Sprintf("%q is bigger than the %s limit.", name, FormatBytes(s.Cfg.MaxFile)))
+				return nil, s.tooLarge(name)
 			}
 			t.TotalBytes += ni.Size
 			t.Items = append(t.Items, db.Item{
@@ -215,19 +226,131 @@ func (s *Service) Create(ctx context.Context, from *db.Device, req CreateRequest
 // checkSpace refuses an upload that would leave less than the configured
 // share of the disk free.
 func (s *Service) checkSpace(need int64) error {
+	room, ok := s.room()
+	if ok && (need < 0 || need > room) {
+		return errDiskFull
+	}
+	return nil
+}
+
+// room is how many bytes can still be stored before the disk reaches the
+// free-space reserve. ok is false when free space cannot be measured.
+func (s *Service) room() (int64, bool) {
 	if s.DiskUsage == nil {
-		return nil
+		return 0, false
 	}
 	free, total, err := s.DiskUsage(s.Cfg.FilesDir)
 	if err != nil {
 		s.Log.Warn("check free space", "err", err)
-		return nil
+		return 0, false
 	}
 	reserve := uint64(float64(total) * s.Cfg.MinFreePercent / 100)
-	if need < 0 || uint64(need)+reserve > free {
-		return errDiskFull
+	if free <= reserve {
+		return 0, true
 	}
-	return nil
+	return int64(min(free-reserve, 1<<62)), true //nolint:gosec // capped below MaxInt64
+}
+
+// StoredFile is a file written to disk in one piece, before its drop exists.
+type StoredFile struct {
+	ItemID string
+	Name   string
+	Mime   string
+	Size   int64
+}
+
+// StoreFile streams r into a new file for a one-shot upload (the Shortcut's
+// /api/quick/send), enforcing the size limit and the free-space reserve
+// while it writes. The caller must pass the result to CreateReady, or to
+// DiscardFiles if the request fails.
+func (s *Service) StoreFile(r io.Reader, name, mimeType string) (*StoredFile, error) {
+	name = CleanFilename(name)
+	limit := s.Cfg.MaxFile
+	room, ok := s.room()
+	if ok && room < limit {
+		limit = room
+	}
+	if limit <= 0 {
+		return nil, errDiskFull
+	}
+	if err := os.MkdirAll(s.Cfg.FilesDir, 0o750); err != nil {
+		return nil, err
+	}
+	sf := &StoredFile{ItemID: ulid.Make().String(), Name: name, Mime: cleanMime(mimeType, name)}
+	f, err := os.OpenFile(s.path(sf.ItemID), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	n, err := io.Copy(f, io.LimitReader(r, limit+1))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	sf.Size = n
+	switch {
+	case err != nil:
+		s.removeFiles(sf.ItemID)
+		return nil, apperr.BadRequest("The upload stopped before the whole file arrived. Send it again.")
+	case n > limit && limit == s.Cfg.MaxFile:
+		s.removeFiles(sf.ItemID)
+		return nil, s.tooLarge(name)
+	case n > limit:
+		s.removeFiles(sf.ItemID)
+		return nil, errDiskFull
+	}
+	return sf, nil
+}
+
+// DiscardFiles deletes files stored for a one-shot upload that failed.
+func (s *Service) DiscardFiles(files []*StoredFile) {
+	for _, f := range files {
+		s.removeFiles(f.ItemID)
+	}
+}
+
+// CreateReady records a drop whose bytes are already on the server (files
+// from StoreFile, or text), and offers it to the receiver as ready.
+func (s *Service) CreateReady(ctx context.Context, from *db.Device, toID string, files []*StoredFile, text string) (*View, error) {
+	to, err := s.target(ctx, from, toID)
+	if err != nil {
+		return nil, err
+	}
+	if len(files) == 0 {
+		return s.Create(ctx, from, CreateRequest{To: to.ID, Kind: "text", Text: text})
+	}
+	if len(files) > maxItems {
+		return nil, errTooMany
+	}
+	now := s.Now()
+	t := &db.Transfer{
+		ID: ulid.Make().String(), From: from.ID, To: to.ID, Kind: "files", Status: "ready",
+		CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli(),
+		ReadyAt: now.UnixMilli(), ExpiresAt: now.Add(s.Cfg.Retention).UnixMilli(),
+	}
+	for _, f := range files {
+		t.TotalBytes += f.Size
+		t.Items = append(t.Items, db.Item{
+			ID: f.ItemID, TransferID: t.ID, Filename: f.Name, Mime: f.Mime, Size: f.Size,
+			Received: f.Size, CompletedAt: now.UnixMilli(),
+		})
+	}
+	err = s.DB.Tx(ctx, func(q db.Q) error {
+		if err := q.InsertTransfer(ctx, t); err != nil {
+			return err
+		}
+		for _, it := range t.Items {
+			if err := q.CompleteItem(ctx, it.ID, now.UnixMilli()); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	v := NewView(t)
+	s.Hub.Send([]string{t.To}, "transfer.offer", map[string]any{"transfer": v})
+	s.Hub.Send([]string{t.To, t.From}, "transfer.ready", map[string]any{"transfer": v})
+	return &v, nil
 }
 
 func (s *Service) load(ctx context.Context, itemID string) (*db.Item, *db.Transfer, error) {

@@ -1,16 +1,18 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { MotionConfig } from 'motion/react'
 import { useCallback, useEffect, useState } from 'react'
 import { Toasts } from './components/Toasts'
 import { Button } from './components/ui'
 import { api, ApiError } from './lib/api'
 import { goHome, readRoute } from './lib/route'
 import type { Device } from './lib/types'
-import { Home } from './screens/Home'
 import { Join } from './screens/Join'
+import { Main } from './screens/Main'
 
 export default function App() {
   const qc = useQueryClient()
   const [route] = useState(() => readRoute(location))
+  const [shareId] = useState(() => new URLSearchParams(location.search).get('share'))
   const me = useQuery({
     queryKey: ['me'],
     queryFn: api.me,
@@ -35,7 +37,7 @@ export default function App() {
 
   let screen
   if (paired) {
-    screen = <Home me={paired} onUnpaired={onUnpaired} />
+    screen = <Main me={paired} onUnpaired={onUnpaired} shareId={shareId} />
   } else if (me.isPending) {
     screen = null
   } else if (me.error instanceof ApiError && me.error.status === 401) {
@@ -50,10 +52,11 @@ export default function App() {
     )
   }
 
+  // Animations follow the OS "reduce motion" setting.
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       {screen}
       <Toasts />
-    </>
+    </MotionConfig>
   )
 }

@@ -8,10 +8,10 @@ network. Every device uses the same installable web app. The Pi holds each file
 until the receiving device collects it, so a sleeping laptop still gets the
 file when it wakes up.
 
-> **Status: early development.** Milestone M1 (core send and receive) works:
-> pairing, a live device list, resumable uploads, an inbox, and text and
-> links. The interface is deliberately plain; the AirDrop feel, share menus
-> and the iPhone Shortcut arrive in M2. See the [roadmap](#roadmap).
+> **Status: early development.** Milestones M1 and M2 work: pairing, resumable
+> uploads, device bubbles with progress rings, an installable app, the
+> Windows and Android share menus, and an iPhone and Mac Shortcut. Push
+> notifications, auto-save and guests arrive in M3. See the [roadmap](#roadmap).
 
 ## What it will do
 
@@ -74,6 +74,9 @@ Follow [docs/pi-setup.md](docs/pi-setup.md). In short:
 3. Open the setup link from `docker compose logs pidrop` on your first
    device. Add the rest from there: phones scan a QR code, laptops show a
    4-digit code you allow.
+4. Install PiDrop on each device (Settings in the app says how), so it
+   appears in the share menu on Windows and Android. On iPhone and Mac, build
+   the [Send to PiDrop Shortcut](docs/shortcut.md).
 
 ## Development
 

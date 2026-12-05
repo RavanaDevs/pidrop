@@ -8,7 +8,9 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"mime"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/RavanaDevs/pidrop/internal/apperr"
@@ -39,6 +41,11 @@ type Server struct {
 	pairLimit *rateLimiter
 }
 
+func init() {
+	// Go does not know the web app manifest's type; browsers expect it.
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+}
+
 // Handler returns the root handler with all middleware applied.
 func (s *Server) Handler() http.Handler {
 	s.pairLimit = newRateLimiter(5, time.Minute)
@@ -59,6 +66,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/devices/me", s.device(s.deviceMe))
 	mux.HandleFunc("PATCH /api/devices/me", s.device(s.deviceUpdate))
 	mux.HandleFunc("DELETE /api/devices/{id}", s.owner(s.deviceRevoke))
+	mux.HandleFunc("POST /api/devices/me/shortcut", s.owner(s.shortcutIssue))
+	mux.HandleFunc("DELETE /api/devices/me/shortcut", s.owner(s.shortcutRevoke))
+
+	mux.HandleFunc("GET /api/quick/targets", s.quickTargetsList)
+	mux.HandleFunc("POST /api/quick/send", s.quickSend)
 
 	mux.HandleFunc("POST /api/transfers", s.device(s.transferCreate))
 	mux.HandleFunc("GET /api/transfers", s.device(s.transferList))
@@ -73,6 +85,11 @@ func (s *Server) Handler() http.Handler {
 	}))
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { s.fail(w, apperr.NotFound) })
+	// The share menu posts here. The service worker normally answers; this
+	// only runs if it is not active yet, so the app can explain.
+	mux.HandleFunc("POST /share", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/?share=unavailable", http.StatusSeeOther)
+	})
 	mux.Handle("/", s.web())
 
 	return s.recoverPanics(s.logRequests(securityHeaders(s.requireAppHeader(s.Auth.Middleware(mux)))))
@@ -121,10 +138,13 @@ func decode(w http.ResponseWriter, r *http.Request, v any) error {
 }
 
 // requireAppHeader blocks state-changing requests that lack X-PiDrop: 1.
+// The Shortcut endpoints under /api/quick/ are exempt: they accept only a
+// Bearer token, which a browser never attaches to a cross-site request.
 func (s *Server) requireAppHeader(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet, http.MethodHead, http.MethodOptions:
+		switch {
+		case r.Method == http.MethodGet, r.Method == http.MethodHead, r.Method == http.MethodOptions:
+		case strings.HasPrefix(r.URL.Path, "/api/quick/"), r.URL.Path == "/share":
 		default:
 			if r.Header.Get(auth.CSRFHeader) != "1" {
 				s.fail(w, apperr.New(http.StatusForbidden, "missing_header",

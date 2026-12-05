@@ -795,3 +795,16 @@ func TestWebAppAndHealth(t *testing.T) {
 		t.Fatalf("healthz = %+v", h)
 	}
 }
+
+func TestShareFallbackAndManifest(t *testing.T) {
+	e := newEnv(t)
+	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := c.Post(e.srv.URL+"/share", "multipart/form-data; boundary=x", strings.NewReader("--x--"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/?share=unavailable" {
+		t.Fatalf("POST /share without a service worker: %d to %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}

@@ -5,7 +5,7 @@ export function Toasts() {
   const dismiss = useLive((s) => s.dismiss)
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex flex-col items-center gap-2 p-4 pb-[max(env(safe-area-inset-bottom),1rem)]"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex flex-col items-center gap-2 p-4 pb-[max(env(safe-area-inset-bottom),1rem)]"
       aria-live="polite"
     >
       {toasts.map((t) => (
