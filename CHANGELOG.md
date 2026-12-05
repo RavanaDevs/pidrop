@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/RavanaDevs/pidrop/compare/v1.0.0...v1.1.0) (2026-12-05)
+
+
+### Features
+
+* add device bubbles, installable app and share menus ([#5](https://github.com/RavanaDevs/pidrop/issues/5)) ([c48161d](https://github.com/RavanaDevs/pidrop/commit/c48161d38fd43c3e648df15f848935db12d13943))
+
 ## 1.0.0 (2026-12-04)
 
 
