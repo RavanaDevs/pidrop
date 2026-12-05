@@ -2,6 +2,7 @@
 //
 //	pidrop serve        run the server (the default)
 //	pidrop setup-link   print a fresh one-time link that makes a device an owner
+//	pidrop vapid-keys   print a new key pair for Web Push notifications
 //	pidrop healthcheck  exit 0 if the local server is healthy (for Docker)
 //	pidrop version      print the version
 package main
@@ -22,6 +23,7 @@ import (
 	"github.com/RavanaDevs/pidrop/internal/app"
 	"github.com/RavanaDevs/pidrop/internal/config"
 	"github.com/RavanaDevs/pidrop/internal/db"
+	"github.com/RavanaDevs/pidrop/internal/push"
 	"github.com/RavanaDevs/pidrop/web"
 )
 
@@ -39,12 +41,14 @@ func main() {
 		err = serve()
 	case "setup-link":
 		err = setupLink()
+	case "vapid-keys":
+		err = vapidKeys()
 	case "healthcheck":
 		err = healthcheck()
 	case "version", "--version", "-v":
 		fmt.Println(version)
 	default:
-		fmt.Fprintf(os.Stderr, "usage: pidrop [serve | setup-link | healthcheck | version]\n")
+		fmt.Fprintf(os.Stderr, "usage: pidrop [serve | setup-link | vapid-keys | healthcheck | version]\n")
 		os.Exit(2)
 	}
 	if err != nil {
@@ -80,6 +84,9 @@ func serve() error {
 	if err != nil {
 		return err
 	}
+	if !a.Push.Enabled() {
+		log.Info("notifications are off: set PIDROP_VAPID_PUBLIC and PIDROP_VAPID_PRIVATE (see `pidrop vapid-keys`)")
+	}
 	if link, issued, err := a.Pairing.SetupLinkIfUnclaimed(ctx); err != nil {
 		return err
 	} else if issued {
@@ -113,6 +120,19 @@ func serve() error {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return srv.Close()
 	}
+	a.Push.Wait()
+	return nil
+}
+
+func vapidKeys() error {
+	public, private, err := push.GenerateKeys()
+	if err != nil {
+		return err
+	}
+	fmt.Println("# Add these to deploy/.env, once. Changing them later breaks every")
+	fmt.Println("# device's notifications until it turns them on again.")
+	fmt.Println("VAPID_PUBLIC=" + public)
+	fmt.Println("VAPID_PRIVATE=" + private)
 	return nil
 }
 

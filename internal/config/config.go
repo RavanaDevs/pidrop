@@ -26,6 +26,11 @@ type Config struct {
 
 	LogLevel  slog.Level // PIDROP_LOG_LEVEL: debug, info, warn, error
 	LogFormat string     // PIDROP_LOG_FORMAT: json or text
+
+	// Web Push keys from `pidrop vapid-keys`. Without them, push is off.
+	VAPIDPublic  string // PIDROP_VAPID_PUBLIC
+	VAPIDPrivate string // PIDROP_VAPID_PRIVATE
+	VAPIDSubject string // PIDROP_VAPID_SUBJECT: a mailto: or https: contact for push services
 }
 
 // DBPath is the SQLite database file.
@@ -47,9 +52,15 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	var errs []error
 	c := Config{
-		Addr:      get("PIDROP_ADDR", ":8080"),
-		DataDir:   get("PIDROP_DATA_DIR", "./data"),
-		LogFormat: get("PIDROP_LOG_FORMAT", "json"),
+		Addr:         get("PIDROP_ADDR", ":8080"),
+		DataDir:      get("PIDROP_DATA_DIR", "./data"),
+		LogFormat:    get("PIDROP_LOG_FORMAT", "json"),
+		VAPIDPublic:  get("PIDROP_VAPID_PUBLIC", ""),
+		VAPIDPrivate: get("PIDROP_VAPID_PRIVATE", ""),
+		VAPIDSubject: get("PIDROP_VAPID_SUBJECT", "mailto:pidrop@localhost"),
+	}
+	if (c.VAPIDPublic == "") != (c.VAPIDPrivate == "") {
+		errs = append(errs, errors.New("set both PIDROP_VAPID_PUBLIC and PIDROP_VAPID_PRIVATE, or neither"))
 	}
 
 	u, err := url.Parse(get("PIDROP_PUBLIC_URL", "http://localhost:8080"))

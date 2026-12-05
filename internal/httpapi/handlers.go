@@ -153,7 +153,7 @@ func (s *Server) inviteClaim(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/devices
 func (s *Server) devicesList(w http.ResponseWriter, r *http.Request, d *db.Device) {
-	list, err := s.Devices.List(r.Context())
+	list, err := s.Devices.ListFor(r.Context(), d.Role)
 	if err != nil {
 		s.fail(w, err)
 		return

@@ -51,3 +51,19 @@ describe('readRoute', () => {
     expect(readRoute({ pathname: '/', hash: '#token=abc' })).toEqual({ kind: 'home' })
   })
 })
+
+describe('numberedName and base64UrlToBytes', async () => {
+  const { numberedName } = await import('./autosave')
+  const { base64UrlToBytes } = await import('./push')
+  it('numbers clashing names before the extension', () => {
+    expect(numberedName('photo.jpg', 1)).toBe('photo.jpg')
+    expect(numberedName('photo.jpg', 2)).toBe('photo (2).jpg')
+    expect(numberedName('archive.tar.gz', 3)).toBe('archive.tar (3).gz')
+    expect(numberedName('README', 2)).toBe('README (2)')
+    expect(numberedName('.env', 2)).toBe('.env (2)')
+  })
+  it('decodes unpadded base64url', () => {
+    expect(Array.from(base64UrlToBytes('-_8'))).toEqual([251, 255])
+    expect(Array.from(base64UrlToBytes('AQID'))).toEqual([1, 2, 3])
+  })
+})

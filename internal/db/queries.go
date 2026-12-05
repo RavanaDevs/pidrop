@@ -21,14 +21,17 @@ type Device struct {
 	RevokedAt  int64
 	// HasShortcut is true once a Shortcut token has been issued for this device.
 	HasShortcut bool
+	// HasPush is true while the device has a Web Push subscription.
+	HasPush bool
 }
 
-const deviceCols = "id, name, platform, role, created_at, last_seen_at, expires_at, revoked_at, shortcut_hash IS NOT NULL"
+const deviceCols = "id, name, platform, role, created_at, last_seen_at, expires_at, revoked_at, " +
+	"shortcut_hash IS NOT NULL, push_sub IS NOT NULL"
 
 func scanDevice(s interface{ Scan(...any) error }) (*Device, error) {
 	var d Device
 	var lastSeen, expires, revoked sql.NullInt64
-	if err := s.Scan(&d.ID, &d.Name, &d.Platform, &d.Role, &d.CreatedAt, &lastSeen, &expires, &revoked, &d.HasShortcut); err != nil {
+	if err := s.Scan(&d.ID, &d.Name, &d.Platform, &d.Role, &d.CreatedAt, &lastSeen, &expires, &revoked, &d.HasShortcut, &d.HasPush); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -67,6 +70,23 @@ func (q Q) ActiveDeviceByShortcut(ctx context.Context, tokenHash []byte, now int
 func (q Q) SetShortcutHash(ctx context.Context, id string, hash []byte) error {
 	_, err := q.q.ExecContext(ctx, `UPDATE devices SET shortcut_hash = ? WHERE id = ?`, hash, id)
 	return err
+}
+
+// SetPushSub stores a device's Web Push subscription (JSON), or clears it when sub is empty.
+func (q Q) SetPushSub(ctx context.Context, id, sub string) error {
+	_, err := q.q.ExecContext(ctx, `UPDATE devices SET push_sub = ? WHERE id = ?`, nullable(sub), id)
+	return err
+}
+
+// PushSub returns a device's Web Push subscription, or "" if it has none.
+func (q Q) PushSub(ctx context.Context, id string) (string, error) {
+	var sub sql.NullString
+	err := q.q.QueryRowContext(ctx,
+		`SELECT push_sub FROM devices WHERE id = ? AND revoked_at IS NULL`, id).Scan(&sub)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return sub.String, err
 }
 
 // DeviceByID finds a device, revoked or not.
@@ -459,11 +479,27 @@ func (q Q) CountIncompleteItems(ctx context.Context, transferID string) (int, er
 	return n, err
 }
 
-// MarkReady moves a transfer from created or uploading to ready.
+// MarkReady moves a transfer from created or uploading to ready, or to
+// awaiting_accept when it comes from a guest.
 func (q Q) MarkReady(ctx context.Context, id string, now, expiresAt int64) (bool, error) {
 	return affected(q.q.ExecContext(ctx,
-		`UPDATE transfers SET status = 'ready', ready_at = ?, updated_at = ?, expires_at = ?
+		`UPDATE transfers SET status = CASE WHEN needs_accept = 1 THEN 'awaiting_accept' ELSE 'ready' END,
+		   ready_at = ?, updated_at = ?, expires_at = ?
 		 WHERE id = ? AND status IN ('created', 'uploading')`, now, now, expiresAt, id))
+}
+
+// AcceptTransfer moves a guest's drop from awaiting_accept to ready.
+func (q Q) AcceptTransfer(ctx context.Context, id string, now, expiresAt int64) (bool, error) {
+	return affected(q.q.ExecContext(ctx,
+		`UPDATE transfers SET status = 'ready', updated_at = ?, expires_at = ?
+		 WHERE id = ? AND status = 'awaiting_accept'`, now, expiresAt, id))
+}
+
+// DeclineTransfer moves a guest's drop from awaiting_accept to declined.
+func (q Q) DeclineTransfer(ctx context.Context, id string, now int64) (bool, error) {
+	return affected(q.q.ExecContext(ctx,
+		`UPDATE transfers SET status = 'declined', updated_at = ?
+		 WHERE id = ? AND status = 'awaiting_accept'`, now, id))
 }
 
 // MarkDelivered moves a ready transfer to delivered.
@@ -496,11 +532,11 @@ func (q Q) IdleUploads(ctx context.Context, cutoff int64) ([]string, error) {
 }
 
 // TransfersWithFilesToDelete lists transfers whose files are still on disk but
-// should not be: past their expiry, or cancelled.
+// should not be: past their expiry, cancelled, or declined.
 func (q Q) TransfersWithFilesToDelete(ctx context.Context, now int64) ([]string, error) {
 	return q.ids(ctx,
 		`SELECT id FROM transfers WHERE kind = 'files' AND files_deleted_at IS NULL
-		 AND (expires_at < ? OR status = 'cancelled')`, now)
+		 AND (expires_at < ? OR status IN ('cancelled', 'declined'))`, now)
 }
 
 // MarkFilesDeleted records that a transfer's files are gone. Transfers that

@@ -22,6 +22,8 @@ interface LiveState {
   toasts: Toast[]
   /** Devices that just finished receiving our bytes: show a check mark. */
   sentFlash: Record<string, number>
+  /** When "Everyone for 10 minutes" ends; 0 when closed. */
+  visibleUntil: number
 
   setDevices: (devices: Device[]) => void
   setConnected: (connected: boolean) => void
@@ -34,6 +36,7 @@ interface LiveState {
   dismiss: (id: number) => void
   dismissKey: (key: string) => void
   flashSent: (deviceId: string) => void
+  setVisibleUntil: (until: number) => void
 }
 
 let nextToast = 1
@@ -54,6 +57,7 @@ export const useLive = create<LiveState>()((set, get) => ({
   pairRequests: [],
   toasts: [],
   sentFlash: {},
+  visibleUntil: 0,
 
   setDevices: (devices) => set({ devices }),
   setConnected: (connected) => set({ connected }),
@@ -81,6 +85,7 @@ export const useLive = create<LiveState>()((set, get) => ({
   },
   dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
   dismissKey: (key) => set((s) => ({ toasts: s.toasts.filter((t) => t.key !== key) })),
+  setVisibleUntil: (visibleUntil) => set({ visibleUntil }),
   flashSent: (deviceId) => {
     const at = Date.now()
     set((s) => ({ sentFlash: { ...s.sentFlash, [deviceId]: at } }))

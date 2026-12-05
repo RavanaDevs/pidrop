@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { AddDevice } from '../components/AddDevice'
 import { ApproveSheet } from '../components/ApproveSheet'
 import { PreviewSheet } from '../components/PreviewSheet'
+import { ReviewSheet } from '../components/ReviewSheet'
 import { ShareSheet, TextSheet } from '../components/SendSheets'
+import { useAutoSave } from '../hooks/useAutoSave'
 import { api } from '../lib/api'
 import { formatBytes, summarizeItems } from '../lib/format'
 import { dropShare, takeShare, type SharedPayload } from '../lib/share'
@@ -44,6 +46,10 @@ interface LiveContext {
   owner: boolean
   qc: QueryClient
   open: (transferId: string) => void
+  /** Saves a ready drop into the chosen folder; false if the person should open it. */
+  autoSave: (t: Transfer) => Promise<boolean>
+  /** Runs after every (re)connect, to catch up on what arrived meanwhile. */
+  onConnected: () => void
 }
 
 function handleLive(type: string, data: unknown, c: LiveContext) {
@@ -55,6 +61,10 @@ function handleLive(type: string, data: unknown, c: LiveContext) {
     case 'connected':
       refresh()
       if (c.owner) api.pendingPairs().then((r) => live.setPairRequests(r.requests), () => {})
+      c.onConnected()
+      break
+    case 'visibility':
+      live.setVisibleUntil((data as { until: number }).until)
       break
     case 'presence':
       live.setDevices((data as { devices: Device[] }).devices)
@@ -77,11 +87,33 @@ function handleLive(type: string, data: unknown, c: LiveContext) {
       }
       if (t.to === c.meId) {
         chime('received')
+        if (t.status === 'awaiting_accept') {
+          live.toast({
+            key: t.id,
+            title: `${nameOf(t.from)} (guest) wants to send you ${t.kind === 'text' ? 'a message' : summarizeItems(t.items)}`,
+            action: { label: 'Review', run: () => c.open(t.id) },
+          })
+          break
+        }
+        const showOpen = () =>
+          live.toast({
+            key: t.id,
+            title: t.kind === 'text' ? `Text from ${nameOf(t.from)}` : summarizeItems(t.items),
+            body: t.kind === 'text' ? t.text?.slice(0, 80) : `From ${nameOf(t.from)} · ${formatBytes(t.totalBytes)}`,
+            action: { label: 'Open', run: () => c.open(t.id) },
+          })
+        void c.autoSave(t).then((handled) => !handled && showOpen(), showOpen)
+      }
+      break
+    }
+    case 'transfer.accepted':
+    case 'transfer.declined': {
+      const id = (data as { transferId: string }).transferId
+      const sent = c.qc.getQueryData<Transfer[]>(['transfers', 'sent'])?.find((t) => t.id === id)
+      refresh()
+      if (sent && sent.from === c.meId) {
         live.toast({
-          key: t.id,
-          title: t.kind === 'text' ? `Text from ${nameOf(t.from)}` : summarizeItems(t.items),
-          body: t.kind === 'text' ? t.text?.slice(0, 80) : `From ${nameOf(t.from)} · ${formatBytes(t.totalBytes)}`,
-          action: { label: 'Open', run: () => c.open(t.id) },
+          title: `${nameOf(sent.to)} ${type === 'transfer.accepted' ? 'accepted' : 'declined'} your ${sent.kind === 'text' ? 'message' : 'drop'}`,
         })
       }
       break
@@ -123,12 +155,24 @@ const pageMotion = {
 } as const
 
 /** A paired device's app: live connection, pages, and sheets. */
-export function Main({ me, onUnpaired, shareId }: { me: Device; onUnpaired: () => void; shareId: string | null }) {
+export function Main({
+  me,
+  onUnpaired,
+  shareId,
+  openId,
+}: {
+  me: Device
+  onUnpaired: () => void
+  shareId: string | null
+  /** A drop to open at start, from a tapped notification (/?open=<id>). */
+  openId: string | null
+}) {
   const qc = useQueryClient()
   const devices = useLive((s) => s.devices)
   const toast = useLive((s) => s.toast)
   const [page, go] = usePage()
-  const [previewId, setPreviewId] = useState<string | null>(null)
+  // A tapped notification opens its drop straight away (/?open=<id>).
+  const [previewId, setPreviewId] = useState<string | null>(openId)
   const [adding, setAdding] = useState(false)
   const [typing, setTyping] = useState(false)
   const [share, setShare] = useState<SharedPayload | null>(null)
@@ -148,10 +192,42 @@ export function Main({ me, onUnpaired, shareId }: { me: Device; onUnpaired: () =
 
   const meId = me.id
   const owner = me.role === 'owner'
+  const autoSave = useAutoSave()
+
+  // After a (re)connect, save anything that arrived while this device was
+  // away: the "closed laptop saves when it opens" case.
+  const onConnected = useCallback(() => {
+    void qc
+      .fetchQuery({ queryKey: ['transfers', 'inbox'], queryFn: () => api.transfers('inbox').then((r) => r.transfers) })
+      .then(async (list) => {
+        for (const t of list) {
+          if (t.to === meId && t.status === 'ready' && t.kind === 'files') await autoSave(t)
+        }
+      }, () => {})
+  }, [qc, meId, autoSave])
+
   useEffect(
-    () => connectLive((type, data) => handleLive(type, data, { meId, owner, qc, open }), onUnpaired),
-    [meId, owner, qc, onUnpaired, open],
+    () =>
+      connectLive(
+        (type, data) => handleLive(type, data, { meId, owner, qc, open, autoSave, onConnected }),
+        onUnpaired,
+      ),
+    [meId, owner, qc, onUnpaired, open, autoSave, onConnected],
   )
+
+  useEffect(() => {
+    if (openId) history.replaceState(null, '', '/')
+  }, [openId])
+  // A tapped notification while PiDrop is already open: the service worker says which drop.
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return
+    const onMessage = (e: MessageEvent) => {
+      const m = e.data as { type?: string; transferId?: string } | null
+      if (m?.type === 'open' && m.transferId) open(m.transferId)
+    }
+    navigator.serviceWorker.addEventListener('message', onMessage)
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage)
+  }, [open])
 
   // Files or text handed over by the share menu (see sw.ts).
   useEffect(() => {
@@ -201,7 +277,25 @@ export function Main({ me, onUnpaired, shareId }: { me: Device; onUnpaired: () =
           {page === 'settings' && <Settings me={me} onBack={() => go('home')} onAddDevice={() => setAdding(true)} />}
       </motion.div>
 
-      {preview && <PreviewSheet transfer={preview} fromName={nameOf(preview.from)} onClose={() => setPreviewId(null)} />}
+      {preview && preview.status === 'awaiting_accept' && preview.to === me.id && (
+        <ReviewSheet
+          transfer={preview}
+          fromName={nameOf(preview.from)}
+          onClose={() => {
+            setPreviewId(null)
+            void qc.invalidateQueries({ queryKey: ['transfers'] })
+          }}
+          onAccepted={(t) => {
+            // Show it as ready at once, then save it or keep it open to Save.
+            qc.setQueryData<Transfer[]>(['transfers', 'inbox'], (list) => list?.map((x) => (x.id === t.id ? t : x)))
+            qc.setQueryData(['transfer', t.id], t)
+            void autoSave(t).then((saved) => saved && setPreviewId(null))
+          }}
+        />
+      )}
+      {preview && preview.status !== 'awaiting_accept' && (
+        <PreviewSheet transfer={preview} fromName={nameOf(preview.from)} onClose={() => setPreviewId(null)} />
+      )}
       {typing && <TextSheet devices={others} onClose={() => setTyping(false)} />}
       {share && (
         <ShareSheet

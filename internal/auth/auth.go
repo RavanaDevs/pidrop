@@ -69,7 +69,13 @@ func (a *Auth) cookie(name, value, path string, maxAge time.Duration) *http.Cook
 
 // SetDeviceCookie gives the browser its device token, valid for a year.
 func (a *Auth) SetDeviceCookie(w http.ResponseWriter, raw string) {
-	http.SetCookie(w, a.cookie(DeviceCookie, raw, "/", deviceCookieAge))
+	a.SetDeviceCookieFor(w, raw, deviceCookieAge)
+}
+
+// SetDeviceCookieFor gives the browser a device token that lasts maxAge,
+// such as a guest's one hour.
+func (a *Auth) SetDeviceCookieFor(w http.ResponseWriter, raw string, maxAge time.Duration) {
+	http.SetCookie(w, a.cookie(DeviceCookie, raw, "/", maxAge))
 }
 
 // ClearDeviceCookie removes the device token from the browser.
@@ -113,7 +119,7 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 				a.Log.Warn("record last seen", "device", d.ID, "err", err)
 			}
 			d.LastSeenAt = now.UnixMilli()
-			if r.Header.Get("Upgrade") == "" {
+			if r.Header.Get("Upgrade") == "" && d.Role != "guest" {
 				a.SetDeviceCookie(w, c.Value)
 			}
 		}

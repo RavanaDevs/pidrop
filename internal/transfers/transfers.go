@@ -23,6 +23,7 @@ import (
 
 	"github.com/RavanaDevs/pidrop/internal/apperr"
 	"github.com/RavanaDevs/pidrop/internal/db"
+	"github.com/RavanaDevs/pidrop/internal/push"
 )
 
 const (
@@ -45,6 +46,7 @@ var (
 	errNoItems  = apperr.BadRequest("Pick at least one file to send.")
 	errTooMany  = apperr.BadRequest(fmt.Sprintf("Send at most %d files at a time.", maxItems))
 	errNoTarget = apperr.New(http.StatusNotFound, "device_not_found", "That device isn't paired any more.")
+	errAwaiting = apperr.New(http.StatusForbidden, "needs_accept", "Accept this drop first.")
 )
 
 // Config holds the limits and timings.
@@ -70,6 +72,8 @@ type Service struct {
 	Now       func() time.Time
 	Log       *slog.Logger
 	DiskUsage func(path string) (free, total uint64, err error)
+	// Push notifies devices whose app is closed. May be nil.
+	Push *push.Service
 
 	mu    sync.Mutex
 	refs  map[string]uploadRef // item id → its transfer, for progress events
@@ -152,7 +156,60 @@ func (s *Service) target(ctx context.Context, from *db.Device, toID string) (*db
 	if errors.Is(err, db.ErrNotFound) || (err == nil && (to.RevokedAt != 0 || (to.ExpiresAt != 0 && to.ExpiresAt < s.Now().UnixMilli()))) {
 		return nil, errNoTarget
 	}
+	// A guest sees, and can send to, only the owner's own devices.
+	if err == nil && from.Role == "guest" && to.Role != "owner" {
+		return nil, errNoTarget
+	}
 	return to, err
+}
+
+func (s *Service) nameOf(ctx context.Context, id string) string {
+	if d, err := s.DB.Read().DeviceByID(ctx, id); err == nil {
+		return d.Name
+	}
+	return "A device"
+}
+
+// describe names a drop in a notification: "sunset.png", "3 photos", "2 files".
+func describe(t *db.Transfer) string {
+	if t.Kind == "text" {
+		return "some text"
+	}
+	if len(t.Items) == 1 {
+		return t.Items[0].Filename
+	}
+	photos := true
+	for _, it := range t.Items {
+		photos = photos && strings.HasPrefix(it.Mime, "image/")
+	}
+	if photos {
+		return fmt.Sprintf("%d photos", len(t.Items))
+	}
+	return fmt.Sprintf("%d files", len(t.Items))
+}
+
+// notifyReady pushes a drop that has fully arrived to a receiver whose app is closed.
+func (s *Service) notifyReady(ctx context.Context, t *db.Transfer) {
+	if !s.Push.Enabled() {
+		return
+	}
+	from := s.nameOf(ctx, t.From)
+	m := push.Message{TransferID: t.ID, Tag: t.ID}
+	switch {
+	case t.NeedsAccept:
+		m.Title = fmt.Sprintf("%s (guest) wants to send you %s", from, describe(t))
+		m.Body = "Open PiDrop to accept or decline."
+	case t.Kind == "text":
+		m.Title = "Text from " + from
+		m.Body = t.Text
+		if r := []rune(m.Body); len(r) > 120 {
+			m.Body = string(r[:120]) + "…"
+		}
+	default:
+		m.Title = describe(t)
+		m.Body = "From " + from + " · " + FormatBytes(t.TotalBytes)
+	}
+	s.Push.NotifyOffline([]string{t.To}, m)
 }
 
 func (s *Service) tooLarge(name string) error {
@@ -171,6 +228,8 @@ func (s *Service) Create(ctx context.Context, from *db.Device, req CreateRequest
 	t := &db.Transfer{
 		ID: ulid.Make().String(), From: from.ID, To: to.ID, Kind: req.Kind,
 		CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli(),
+		// Your own devices trust each other; a guest's drop waits for Accept.
+		NeedsAccept: from.Role == "guest",
 	}
 	switch req.Kind {
 	case "text":
@@ -181,6 +240,9 @@ func (s *Service) Create(ctx context.Context, from *db.Device, req CreateRequest
 			return nil, errTooLong
 		}
 		t.Text, t.Status = req.Text, "ready"
+		if t.NeedsAccept {
+			t.Status = "awaiting_accept"
+		}
 		t.ReadyAt, t.ExpiresAt = now.UnixMilli(), now.Add(s.Cfg.Retention).UnixMilli()
 	case "files":
 		if len(req.Items) == 0 {
@@ -217,8 +279,9 @@ func (s *Service) Create(ctx context.Context, from *db.Device, req CreateRequest
 	}
 	v := NewView(t)
 	s.Hub.Send([]string{t.To}, "transfer.offer", map[string]any{"transfer": v})
-	if t.Status == "ready" {
+	if t.Status == "ready" || t.Status == "awaiting_accept" {
 		s.Hub.Send([]string{t.To, t.From}, "transfer.ready", map[string]any{"transfer": v})
+		s.notifyReady(ctx, t)
 	}
 	return &v, nil
 }
@@ -350,6 +413,7 @@ func (s *Service) CreateReady(ctx context.Context, from *db.Device, toID string,
 	v := NewView(t)
 	s.Hub.Send([]string{t.To}, "transfer.offer", map[string]any{"transfer": v})
 	s.Hub.Send([]string{t.To, t.From}, "transfer.ready", map[string]any{"transfer": v})
+	s.notifyReady(ctx, t)
 	return &v, nil
 }
 
@@ -500,6 +564,7 @@ func (s *Service) CompleteItem(ctx context.Context, itemID string, size int64) e
 	if ready {
 		if t, err = s.DB.Read().TransferByID(ctx, t.ID); err == nil {
 			s.Hub.Send([]string{t.To, t.From}, "transfer.ready", map[string]any{"transfer": NewView(t)})
+			s.notifyReady(ctx, t)
 		}
 	}
 	return nil
@@ -566,6 +631,58 @@ func (s *Service) MarkDelivered(ctx context.Context, dev *db.Device, id string) 
 		return errGone
 	}
 	s.Hub.Send([]string{t.From, t.To}, "transfer.delivered", map[string]any{"transferId": id})
+	s.Push.NotifyOffline([]string{t.From}, push.Message{
+		Title: "Delivered to " + dev.Name, Body: describe(t), TransferID: id, Tag: id,
+	})
+	return nil
+}
+
+// Accept lets the receiver take a guest's drop. It then behaves like any
+// other ready drop, with a fresh retention period from now.
+func (s *Service) Accept(ctx context.Context, dev *db.Device, id string) error {
+	t, err := s.visible(ctx, dev, id)
+	if err != nil {
+		return err
+	}
+	if t.To != dev.ID {
+		return apperr.Forbidden
+	}
+	now := s.Now()
+	ok, err := s.DB.Write().AcceptTransfer(ctx, id, now.UnixMilli(), now.Add(s.Cfg.Retention).UnixMilli())
+	if err != nil {
+		return err
+	}
+	if !ok {
+		if t.Status == "ready" || t.Status == "delivered" {
+			return nil
+		}
+		return errGone
+	}
+	s.Hub.Send([]string{t.From, t.To}, "transfer.accepted", map[string]any{"transferId": id})
+	return nil
+}
+
+// Decline refuses a guest's drop and deletes its files at once.
+func (s *Service) Decline(ctx context.Context, dev *db.Device, id string) error {
+	t, err := s.visible(ctx, dev, id)
+	if err != nil {
+		return err
+	}
+	if t.To != dev.ID {
+		return apperr.Forbidden
+	}
+	ok, err := s.DB.Write().DeclineTransfer(ctx, id, s.Now().UnixMilli())
+	if err != nil {
+		return err
+	}
+	if !ok {
+		if t.Status == "declined" {
+			return nil
+		}
+		return errGone
+	}
+	s.deleteFiles(ctx, t)
+	s.Hub.Send([]string{t.From, t.To}, "transfer.declined", map[string]any{"transferId": id})
 	return nil
 }
 
@@ -598,8 +715,11 @@ func (s *Service) OpenItem(ctx context.Context, dev *db.Device, itemID string) (
 	if t.From != dev.ID && t.To != dev.ID {
 		return nil, nil, apperr.NotFound
 	}
-	if t.FilesDeletedAt != 0 || t.Status == "cancelled" || t.Status == "expired" {
+	if t.FilesDeletedAt != 0 || t.Status == "cancelled" || t.Status == "expired" || t.Status == "declined" {
 		return nil, nil, errFilesDeleted
+	}
+	if t.To == dev.ID && t.Status == "awaiting_accept" {
+		return nil, nil, errAwaiting
 	}
 	if it.CompletedAt == 0 {
 		return nil, nil, errStillSending

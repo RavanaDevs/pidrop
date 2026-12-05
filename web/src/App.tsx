@@ -13,6 +13,7 @@ export default function App() {
   const qc = useQueryClient()
   const [route] = useState(() => readRoute(location))
   const [shareId] = useState(() => new URLSearchParams(location.search).get('share'))
+  const [openId] = useState(() => new URLSearchParams(location.search).get('open'))
   const me = useQuery({
     queryKey: ['me'],
     queryFn: api.me,
@@ -37,7 +38,7 @@ export default function App() {
 
   let screen
   if (paired) {
-    screen = <Main me={paired} onUnpaired={onUnpaired} shareId={shareId} />
+    screen = <Main me={paired} onUnpaired={onUnpaired} shareId={shareId} openId={openId} />
   } else if (me.isPending) {
     screen = null
   } else if (me.error instanceof ApiError && me.error.status === 401) {

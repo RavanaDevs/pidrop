@@ -30,6 +30,7 @@ export function DeviceBubble({ device, outgoing }: { device: Device; outgoing: T
   const { value } = combinedProgress(sending, progress)
 
   let status = device.online ? 'Online' : 'Asleep · will receive later'
+  if (device.role === 'guest') status = device.online ? 'Guest · online' : 'Guest · away'
   if (sending.length > 0) status = `Sending · ${Math.floor(value * 100)}%`
   else if (waiting && !device.online) status = `Waiting for ${device.name}`
 

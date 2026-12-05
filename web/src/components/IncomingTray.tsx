@@ -46,14 +46,15 @@ export function IncomingTray({
   onOpen: (id: string) => void
 }) {
   const progress = useLive((s) => s.progress)
-  const pending = transfers.filter((t) => isActive(t) || t.status === 'ready')
+  const pending = transfers.filter((t) => isActive(t) || t.status === 'ready' || t.status === 'awaiting_accept')
 
   return (
     <div className="flex flex-col gap-2">
       <AnimatePresence initial={false}>
         {pending.map((t) => {
           const arriving = isActive(t)
-          const img = !arriving ? previewImage(t) : undefined
+          const review = t.status === 'awaiting_accept'
+          const img = !arriving && !review ? previewImage(t) : undefined
           const title = t.kind === 'text' ? (t.text ?? '').slice(0, 60) || 'Text' : summarizeItems(t.items)
           return (
             <motion.div
@@ -69,7 +70,7 @@ export function IncomingTray({
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium">{title}</div>
                 <div className="truncate text-sm text-neutral-500">
-                  {arriving ? `${nameOf(t.from)} is sending` : `From ${nameOf(t.from)}`}
+                  {arriving ? `${nameOf(t.from)} is sending` : review ? `${nameOf(t.from)} (guest) wants to send` : `From ${nameOf(t.from)}`}
                   {t.kind === 'files' && ` · ${formatBytes(t.totalBytes)}`}
                 </div>
                 {arriving && (
@@ -80,7 +81,7 @@ export function IncomingTray({
               </div>
               {!arriving && (
                 <Button className="shrink-0" onClick={() => onOpen(t.id)}>
-                  Open
+                  {review ? 'Review' : 'Open'}
                 </Button>
               )}
             </motion.div>

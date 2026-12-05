@@ -58,8 +58,11 @@ type View struct {
 	Online     bool   `json:"online"`
 	LastSeenAt int64  `json:"lastSeenAt,omitempty"`
 	CreatedAt  int64  `json:"createdAt"`
-	// HasShortcut is only filled in for the device's own view of itself.
-	HasShortcut bool `json:"hasShortcut,omitempty"`
+	// HasShortcut, HasPush and ExpiresAt are only filled in for the
+	// device's own view of itself.
+	HasShortcut bool  `json:"hasShortcut,omitempty"`
+	HasPush     bool  `json:"hasPush,omitempty"`
+	ExpiresAt   int64 `json:"expiresAt,omitempty"`
 }
 
 // NewView builds the API view of a device.
@@ -82,6 +85,12 @@ type Service struct {
 
 // List returns every active device with its online state.
 func (s *Service) List(ctx context.Context) ([]View, error) {
+	return s.ListFor(ctx, "owner")
+}
+
+// ListFor returns the devices a viewer with the given role may see: owner
+// devices see everyone, a guest sees only the owner's own devices.
+func (s *Service) ListFor(ctx context.Context, role string) ([]View, error) {
 	ds, err := s.DB.Read().ActiveDevices(ctx, s.Now().UnixMilli())
 	if err != nil {
 		return nil, err
@@ -89,6 +98,9 @@ func (s *Service) List(ctx context.Context) ([]View, error) {
 	online := s.Hub.Online()
 	out := make([]View, 0, len(ds))
 	for i := range ds {
+		if role == "guest" && ds[i].Role != "owner" {
+			continue
+		}
 		out = append(out, NewView(&ds[i], online[ds[i].ID]))
 	}
 	return out, nil

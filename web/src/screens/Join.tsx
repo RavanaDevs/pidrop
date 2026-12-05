@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Button, Card } from '../components/ui'
 import { api, ApiError } from '../lib/api'
@@ -32,6 +33,26 @@ export function Join({ route, onPaired }: { route: Route; onPaired: (d: Device) 
   const [error, setError] = useState<string | null>(null)
   const [request, setRequest] = useState<PendingRequest | null>(null)
   const text = copy[route.kind]
+  // While the owner has "Everyone for 10 minutes" on, a visitor can join as a guest.
+  const visibility = useQuery({
+    queryKey: ['visibility'],
+    queryFn: api.visibility,
+    enabled: route.kind === 'home',
+    refetchInterval: 30_000,
+  })
+  const guestsWelcome = route.kind === 'home' && (visibility.data?.until ?? 0) > 0
+
+  const joinAsGuest = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      onPaired((await api.joinGuest(name, platform)).device)
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'That didn’t work. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   useEffect(() => {
     if (!request) return
@@ -106,6 +127,16 @@ export function Join({ route, onPaired }: { route: Route; onPaired: (d: Device) 
           <Button type="submit" disabled={busy || !name.trim()} className="mt-2">
             {text.action}
           </Button>
+          {guestsWelcome && (
+            <>
+              <Button variant="secondary" disabled={busy || !name.trim()} onClick={() => void joinAsGuest()}>
+                Join as a guest
+              </Button>
+              <p className="text-center text-sm text-neutral-500">
+                Guests can send for an hour; the owner accepts each drop.
+              </p>
+            </>
+          )}
         </form>
       )}
 

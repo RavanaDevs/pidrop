@@ -8,10 +8,11 @@ network. Every device uses the same installable web app. The Pi holds each file
 until the receiving device collects it, so a sleeping laptop still gets the
 file when it wakes up.
 
-> **Status: early development.** Milestones M1 and M2 work: pairing, resumable
+> **Status: early development.** Milestones M1 to M3 work: pairing, resumable
 > uploads, device bubbles with progress rings, an installable app, the
-> Windows and Android share menus, and an iPhone and Mac Shortcut. Push
-> notifications, auto-save and guests arrive in M3. See the [roadmap](#roadmap).
+> Windows and Android share menus, an iPhone and Mac Shortcut, notifications
+> while the app is closed, auto-save to a folder, and guest mode. Hardening
+> arrives in M4. See the [roadmap](#roadmap).
 
 ## What it will do
 

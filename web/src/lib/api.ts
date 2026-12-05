@@ -54,6 +54,13 @@ export const api = {
   revoke: (id: string) => request<void>('DELETE', `/api/devices/${id}`),
   createShortcut: () => request<{ token: string }>('POST', '/api/devices/me/shortcut'),
   revokeShortcut: () => request<void>('DELETE', '/api/devices/me/shortcut'),
+  visibility: () => request<{ until: number }>('GET', '/api/visibility'),
+  setVisibility: (open: boolean) => request<{ until: number }>('POST', '/api/visibility', { open }),
+  joinGuest: (name: string, platform: Platform) =>
+    request<{ device: Device }>('POST', '/api/guests', { name, platform }),
+  pushKey: () => request<{ key: string }>('GET', '/api/push/key'),
+  pushSubscribe: (sub: PushSubscriptionJSON) => request<void>('POST', '/api/push/subscribe', sub),
+  pushUnsubscribe: () => request<void>('DELETE', '/api/push/subscribe'),
   health: () =>
     request<{ version: string; disk?: { freeBytes: number; totalBytes: number; freePercent: number; low: boolean } }>(
       'GET',
@@ -83,6 +90,8 @@ export const api = {
   transfer: (id: string) => request<{ transfer: Transfer }>('GET', `/api/transfers/${id}`),
   transfers: (box: 'inbox' | 'sent') => request<{ transfers: Transfer[] }>('GET', `/api/transfers?box=${box}`),
   delivered: (id: string) => request<void>('POST', `/api/transfers/${id}/delivered`),
+  accept: (id: string) => request<void>('POST', `/api/transfers/${id}/accept`),
+  decline: (id: string) => request<void>('POST', `/api/transfers/${id}/decline`),
   removeTransfer: (id: string) => request<void>('DELETE', `/api/transfers/${id}`),
 }
 

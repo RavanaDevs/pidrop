@@ -18,6 +18,7 @@ import (
 	"github.com/RavanaDevs/pidrop/internal/httpapi"
 	"github.com/RavanaDevs/pidrop/internal/hub"
 	"github.com/RavanaDevs/pidrop/internal/pairing"
+	"github.com/RavanaDevs/pidrop/internal/push"
 	"github.com/RavanaDevs/pidrop/internal/transfers"
 	"github.com/RavanaDevs/pidrop/internal/uploads"
 )
@@ -31,6 +32,7 @@ type App struct {
 	Hub       *hub.Hub
 	Pairing   *pairing.Service
 	Transfers *transfers.Service
+	Push      *push.Service
 	log       *slog.Logger
 }
 
@@ -38,6 +40,7 @@ type App struct {
 type Options struct {
 	Now       func() time.Time                                  // defaults to time.Now
 	DiskUsage func(path string) (free, total uint64, err error) // defaults to disk.Usage
+	PushSend  push.SendFunc                                     // defaults to real Web Push
 }
 
 // New builds the server around an open database.
@@ -55,13 +58,17 @@ func New(cfg config.Config, database *db.DB, log *slog.Logger, version string, w
 	broadcast := func() { go h.BroadcastPresence(context.Background()) }
 
 	devs := &devices.Service{DB: database, Hub: h, Now: now, OnChange: broadcast}
-	h.Presence = func(ctx context.Context) (any, error) {
-		list, err := devs.List(ctx)
+	h.Presence = func(ctx context.Context, role string) (any, error) {
+		list, err := devs.ListFor(ctx, role)
 		return map[string]any{"devices": list}, err
 	}
-	pair := &pairing.Service{DB: database, Hub: h, PublicURL: cfg.PublicURL, Now: now, OnDeviceAdded: broadcast}
+	pusher := &push.Service{
+		DB: database, Hub: h, Public: cfg.VAPIDPublic, Private: cfg.VAPIDPrivate, Subject: cfg.VAPIDSubject,
+		Log: log.With("component", "push"), Send: opts.PushSend,
+	}
+	pair := &pairing.Service{DB: database, Hub: h, PublicURL: cfg.PublicURL, Now: now, OnDeviceAdded: broadcast, Push: pusher}
 	xfers := &transfers.Service{
-		DB: database, Hub: h, Now: now, Log: log.With("component", "transfers"), DiskUsage: usage,
+		DB: database, Hub: h, Now: now, Log: log.With("component", "transfers"), DiskUsage: usage, Push: pusher,
 		Cfg: transfers.Config{
 			FilesDir: cfg.FilesDir(), Retention: cfg.Retention, HistoryRetention: cfg.HistoryRetention,
 			UploadIdle: cfg.UploadIdle, MaxFile: cfg.MaxFile, MinFreePercent: cfg.MinFreePercent,
@@ -79,6 +86,7 @@ func New(cfg config.Config, database *db.DB, log *slog.Logger, version string, w
 		Pairing:   pair,
 		Devices:   devs,
 		Transfers: xfers,
+		Push:      pusher,
 		Uploads:   up,
 		Web:       web,
 		Log:       log,
@@ -87,7 +95,7 @@ func New(cfg config.Config, database *db.DB, log *slog.Logger, version string, w
 		MinFree:   cfg.MinFreePercent,
 		DiskUsage: usage,
 	}
-	return &App{Handler: srv.Handler(), Hub: h, Pairing: pair, Transfers: xfers, log: log}, nil
+	return &App{Handler: srv.Handler(), Hub: h, Pairing: pair, Transfers: xfers, Push: pusher, log: log}, nil
 }
 
 // RunBackground runs retention cleanup until ctx ends.

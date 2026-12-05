@@ -42,7 +42,10 @@ export function Home({
       <header className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="text-sm text-neutral-500">
-            This is{!connected && <span className="text-amber-600 dark:text-amber-400"> · reconnecting</span>}
+            {owner
+              ? 'This is'
+              : `Guest${me.expiresAt ? ` until ${new Date(me.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}`}
+            {!connected && <span className="text-amber-600 dark:text-amber-400"> · reconnecting</span>}
           </div>
           <h1 className="truncate text-2xl font-bold tracking-tight">{me.name}</h1>
         </div>

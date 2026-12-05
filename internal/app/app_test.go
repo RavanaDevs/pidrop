@@ -53,13 +53,22 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	return newEnvWith(t, nil, app.Options{})
+}
+
+// newEnvWith adds environment settings and app options, such as VAPID keys
+// and a fake push sender.
+func newEnvWith(t *testing.T, extra map[string]string, opts app.Options) *env {
+	t.Helper()
 	dir := t.TempDir()
-	cfg, err := config.Load(func(k string) string {
-		return map[string]string{
-			"PIDROP_DATA_DIR":   dir,
-			"PIDROP_PUBLIC_URL": "http://drop.example.test",
-		}[k]
-	})
+	vars := map[string]string{
+		"PIDROP_DATA_DIR":   dir,
+		"PIDROP_PUBLIC_URL": "http://drop.example.test",
+	}
+	for k, v := range extra {
+		vars[k] = v
+	}
+	cfg, err := config.Load(func(k string) string { return vars[k] })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,10 +84,9 @@ func newEnv(t *testing.T) *env {
 		log = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	}
 	web := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>PiDrop</title>")}}
-	a, err := app.New(cfg, database, log, "test", web, app.Options{
-		Now:       clk.Now,
-		DiskUsage: func(string) (uint64, uint64, error) { return 900 << 30, 1000 << 30, nil },
-	})
+	opts.Now = clk.Now
+	opts.DiskUsage = func(string) (uint64, uint64, error) { return 900 << 30, 1000 << 30, nil }
+	a, err := app.New(cfg, database, log, "test", web, opts)
 	if err != nil {
 		t.Fatal(err)
 	}

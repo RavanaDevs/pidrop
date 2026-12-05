@@ -21,16 +21,23 @@ import (
 	"github.com/RavanaDevs/pidrop/internal/auth"
 	"github.com/RavanaDevs/pidrop/internal/db"
 	"github.com/RavanaDevs/pidrop/internal/devices"
+	"github.com/RavanaDevs/pidrop/internal/push"
 )
 
 const (
 	setupHashKey    = "setup_token_hash"
 	setupExpiresKey = "setup_token_expires"
 
+	visibleUntilKey = "visible_until"
+
 	setupTTL    = 24 * time.Hour
 	requestTTL  = 2 * time.Minute
 	claimWindow = 5 * time.Minute // after approval, time for the requester to collect its cookie
 	inviteTTL   = 10 * time.Minute
+	// VisibleFor is how long "Everyone for 10 minutes" lets guests join.
+	VisibleFor = 10 * time.Minute
+	// GuestTTL is how long a guest's identity lasts.
+	GuestTTL = time.Hour
 )
 
 var (
@@ -40,6 +47,8 @@ var (
 		"PiDrop isn't set up yet. Open the setup link from the server's log on your first device.")
 	errRequestGone = apperr.New(http.StatusGone, "request_expired",
 		"This request has expired. Ask the new device to try again.")
+	errNotVisible = apperr.New(http.StatusForbidden, "not_visible",
+		"PiDrop isn't open to guests right now. Ask the owner to turn on \"Everyone for 10 minutes\".")
 )
 
 // Sender delivers WebSocket messages.
@@ -55,6 +64,8 @@ type Service struct {
 	Now       func() time.Time
 	// OnDeviceAdded is called after a device joins, so presence can be broadcast.
 	OnDeviceAdded func()
+	// Push tells closed owner devices that someone wants to join. May be nil.
+	Push *push.Service
 }
 
 // RequestView is a pairing request as owner devices see it.
@@ -73,6 +84,9 @@ func viewOf(p *db.PairRequest) RequestView {
 func (s *Service) newDevice(ctx context.Context, q db.Q, name, platform, role string) (*db.Device, string, error) {
 	now := s.Now().UnixMilli()
 	d := &db.Device{ID: ulid.Make().String(), Name: name, Platform: platform, Role: role, CreatedAt: now, LastSeenAt: now}
+	if role == "guest" {
+		d.ExpiresAt = s.Now().Add(GuestTTL).UnixMilli()
+	}
 	raw, hash := auth.NewToken()
 	if err := q.InsertDevice(ctx, d, hash); err != nil {
 		return nil, "", err
@@ -202,6 +216,11 @@ func (s *Service) CreateRequest(ctx context.Context, name, platform string) (*db
 		return nil, "", err
 	}
 	s.Hub.Send(owners, "pair.request", viewOf(p))
+	s.Push.NotifyOffline(owners, push.Message{
+		Title: p.Name + " wants to join PiDrop",
+		Body:  "Code " + p.Code + ". Open PiDrop on a paired device to allow it.",
+		Tag:   "pair-" + p.ID,
+	})
 	return p, secret, nil
 }
 
@@ -313,6 +332,63 @@ func (s *Service) ClaimInvite(ctx context.Context, raw, name, platform string) (
 			return errLinkUsed
 		}
 		dev, token, err = s.newDevice(ctx, q, name, devices.CleanPlatform(platform), "owner")
+		return err
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	s.added()
+	return dev, token, nil
+}
+
+// VisibleUntil returns when the guest window closes, or 0 if it is closed.
+func (s *Service) VisibleUntil(ctx context.Context) (int64, error) {
+	v, ok, err := s.DB.Read().Setting(ctx, visibleUntilKey)
+	if err != nil || !ok {
+		return 0, err
+	}
+	until, _ := strconv.ParseInt(v, 10, 64)
+	if until <= s.Now().UnixMilli() {
+		return 0, nil
+	}
+	return until, nil
+}
+
+// SetVisible opens the guest window for VisibleFor, or closes it, and
+// tells every owner device so their Settings stay in step.
+func (s *Service) SetVisible(ctx context.Context, open bool) (int64, error) {
+	var until int64
+	if open {
+		until = s.Now().Add(VisibleFor).UnixMilli()
+	}
+	if err := s.DB.Write().SetSetting(ctx, visibleUntilKey, strconv.FormatInt(until, 10)); err != nil {
+		return 0, err
+	}
+	if owners, err := s.ownerIDs(ctx); err == nil {
+		s.Hub.Send(owners, "visibility", map[string]int64{"until": until})
+	}
+	return until, nil
+}
+
+// JoinAsGuest gives a device on the Wi-Fi a guest identity for GuestTTL,
+// while the guest window is open. Guests see only the owner's devices, and
+// every drop they send waits for the receiver to accept it.
+func (s *Service) JoinAsGuest(ctx context.Context, name, platform string) (*db.Device, string, error) {
+	name, err := devices.CleanName(name)
+	if err != nil {
+		return nil, "", apperr.BadRequest(err.Error())
+	}
+	until, err := s.VisibleUntil(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	if until == 0 {
+		return nil, "", errNotVisible
+	}
+	var dev *db.Device
+	var token string
+	err = s.DB.Tx(ctx, func(q db.Q) error {
+		dev, token, err = s.newDevice(ctx, q, name, devices.CleanPlatform(platform), "guest")
 		return err
 	})
 	if err != nil {
