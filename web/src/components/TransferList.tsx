@@ -1,11 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError, contentUrl } from '../lib/api'
-import { formatBytes, isLink, summarizeItems, timeAgo } from '../lib/format'
+import { findLink, formatBytes, summarizeItems, timeAgo } from '../lib/format'
 import { copyText, openLink, saveTransfer } from '../lib/receive'
 import type { Transfer } from '../lib/types'
 import { stopUploads } from '../lib/upload'
 import { useLive } from '../state/live'
-import { sentBytes } from './DeviceCard'
+import { sentBytes } from '../lib/progress'
 import { Button, Card, ProgressBar } from './ui'
 
 const statusText: Record<string, string> = {
@@ -119,7 +119,7 @@ export function TransferList({ box, nameOf }: { box: 'inbox' | 'sent'; nameOf: (
                     {t.kind === 'text' && (
                       <Button onClick={() => run(() => copyText(t))}>Copy</Button>
                     )}
-                    {t.kind === 'text' && isLink(t.text ?? '') && (
+                    {t.kind === 'text' && findLink(t.text ?? '') && (
                       <Button variant="secondary" onClick={() => run(() => openLink(t))}>
                         Open
                       </Button>

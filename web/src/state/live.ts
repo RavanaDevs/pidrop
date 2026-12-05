@@ -3,6 +3,8 @@ import type { Device, PairRequest } from '../lib/types'
 
 export interface Toast {
   id: number
+  /** Groups a toast with what it is about, such as a transfer id. */
+  key?: string
   title: string
   body?: string
   tone?: 'info' | 'error'
@@ -18,6 +20,8 @@ interface LiveState {
   /** Devices asking to join, shown on owner devices. */
   pairRequests: PairRequest[]
   toasts: Toast[]
+  /** Devices that just finished receiving our bytes: show a check mark. */
+  sentFlash: Record<string, number>
 
   setDevices: (devices: Device[]) => void
   setConnected: (connected: boolean) => void
@@ -28,6 +32,8 @@ interface LiveState {
   removePairRequest: (id: string) => void
   toast: (toast: Omit<Toast, 'id'>) => void
   dismiss: (id: number) => void
+  dismissKey: (key: string) => void
+  flashSent: (deviceId: string) => void
 }
 
 let nextToast = 1
@@ -47,6 +53,7 @@ export const useLive = create<LiveState>()((set, get) => ({
   progress: {},
   pairRequests: [],
   toasts: [],
+  sentFlash: {},
 
   setDevices: (devices) => set({ devices }),
   setConnected: (connected) => set({ connected }),
@@ -73,4 +80,15 @@ export const useLive = create<LiveState>()((set, get) => ({
     setTimeout(() => set((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) })), t.action ? 12000 : 5000)
   },
   dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+  dismissKey: (key) => set((s) => ({ toasts: s.toasts.filter((t) => t.key !== key) })),
+  flashSent: (deviceId) => {
+    const at = Date.now()
+    set((s) => ({ sentFlash: { ...s.sentFlash, [deviceId]: at } }))
+    setTimeout(() => {
+      if (get().sentFlash[deviceId] !== at) return
+      const sentFlash = { ...get().sentFlash }
+      delete sentFlash[deviceId]
+      set({ sentFlash })
+    }, 2200)
+  },
 }))

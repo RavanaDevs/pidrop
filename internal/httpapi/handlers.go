@@ -163,7 +163,7 @@ func (s *Server) devicesList(w http.ResponseWriter, r *http.Request, d *db.Devic
 
 // GET /api/devices/me
 func (s *Server) deviceMe(w http.ResponseWriter, _ *http.Request, d *db.Device) {
-	writeJSON(w, http.StatusOK, map[string]any{"device": devices.NewView(d, s.Hub.IsOnline(d.ID))})
+	writeJSON(w, http.StatusOK, map[string]any{"device": s.deviceMeView(d)})
 }
 
 // PATCH /api/devices/me
@@ -187,7 +187,7 @@ func (s *Server) deviceUpdate(w http.ResponseWriter, r *http.Request, d *db.Devi
 		s.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"device": devices.NewView(updated, s.Hub.IsOnline(d.ID))})
+	writeJSON(w, http.StatusOK, map[string]any{"device": s.deviceMeView(updated)})
 }
 
 // DELETE /api/devices/{id}

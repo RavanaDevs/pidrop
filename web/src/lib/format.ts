@@ -38,16 +38,21 @@ export function platformIcon(p: Platform): string {
   return { ios: '📱', android: '📱', macos: '💻', windows: '💻', other: '🖥️' }[p]
 }
 
-/** True for a single http(s) link, so the receiver can offer Open. */
-export function isLink(text: string): boolean {
-  const t = text.trim()
-  if (/\s/.test(t)) return false
-  try {
-    const u = new URL(t)
-    return u.protocol === 'http:' || u.protocol === 'https:'
-  } catch {
-    return false
+/**
+ * The first http(s) link in a piece of text, so the receiver can offer
+ * Open. Trailing punctuation that usually ends a sentence is left out.
+ */
+export function findLink(text: string): string | null {
+  for (const m of text.matchAll(/https?:\/\/[^\s<>"]+/gi)) {
+    const candidate = m[0].replace(/[).,;:!?'\]]+$/, '')
+    try {
+      const u = new URL(candidate)
+      if (u.protocol === 'http:' || u.protocol === 'https:') return u.href
+    } catch {
+      // not a URL after all; keep looking
+    }
   }
+  return null
 }
 
 /** "just now", "5 min ago", "3 h ago", "2 days ago". */

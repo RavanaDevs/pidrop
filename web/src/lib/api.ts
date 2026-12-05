@@ -52,6 +52,13 @@ export const api = {
   devices: () => request<{ devices: Device[]; me: string }>('GET', '/api/devices'),
   rename: (name: string) => request<{ device: Device }>('PATCH', '/api/devices/me', { name }),
   revoke: (id: string) => request<void>('DELETE', `/api/devices/${id}`),
+  createShortcut: () => request<{ token: string }>('POST', '/api/devices/me/shortcut'),
+  revokeShortcut: () => request<void>('DELETE', '/api/devices/me/shortcut'),
+  health: () =>
+    request<{ version: string; disk?: { freeBytes: number; totalBytes: number; freePercent: number; low: boolean } }>(
+      'GET',
+      '/healthz',
+    ),
 
   claimSetup: (token: string, name: string, platform: Platform) =>
     request<{ device: Device }>('POST', '/api/setup/claim', { token, name, platform }),
@@ -73,6 +80,7 @@ export const api = {
     request<{ transfer: Transfer }>('POST', '/api/transfers', { to, kind: 'files', items }),
   sendText: (to: string, text: string) =>
     request<{ transfer: Transfer }>('POST', '/api/transfers', { to, kind: 'text', text }),
+  transfer: (id: string) => request<{ transfer: Transfer }>('GET', `/api/transfers/${id}`),
   transfers: (box: 'inbox' | 'sent') => request<{ transfers: Transfer[] }>('GET', `/api/transfers?box=${box}`),
   delivered: (id: string) => request<void>('POST', `/api/transfers/${id}/delivered`),
   removeTransfer: (id: string) => request<void>('DELETE', `/api/transfers/${id}`),

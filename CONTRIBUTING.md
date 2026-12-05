@@ -45,7 +45,12 @@ The layout:
   its tests drive the whole server over HTTP and WebSocket.
 - `migrations/`: SQL migrations, embedded and run at startup.
 - `web/`: the React app. `npm run build` writes `web/dist`, which the Go
-  binary embeds.
+  binary embeds. `web/src/sw.ts` is the service worker (app shell cache and
+  the share target). App icons are generated from `web/public/logo.svg` with
+  `npm --prefix web run icons`.
+
+Installing the app, the share target and the service worker need a secure
+context: `http://localhost` counts, a LAN address over plain http does not.
 
 ## Commit messages
 

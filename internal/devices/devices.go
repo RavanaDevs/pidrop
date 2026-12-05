@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/RavanaDevs/pidrop/internal/auth"
 	"github.com/RavanaDevs/pidrop/internal/db"
 )
 
@@ -57,6 +58,8 @@ type View struct {
 	Online     bool   `json:"online"`
 	LastSeenAt int64  `json:"lastSeenAt,omitempty"`
 	CreatedAt  int64  `json:"createdAt"`
+	// HasShortcut is only filled in for the device's own view of itself.
+	HasShortcut bool `json:"hasShortcut,omitempty"`
 }
 
 // NewView builds the API view of a device.
@@ -108,6 +111,21 @@ func (s *Service) Update(ctx context.Context, d *db.Device, name, platform strin
 	updated.Name, updated.Platform = name, platform
 	s.changed()
 	return &updated, nil
+}
+
+// IssueShortcut creates a new Shortcut token for the device, replacing any
+// earlier one. Only its hash is stored, so the token is shown once.
+func (s *Service) IssueShortcut(ctx context.Context, d *db.Device) (string, error) {
+	raw, hash := auth.NewToken()
+	if err := s.DB.Write().SetShortcutHash(ctx, d.ID, hash); err != nil {
+		return "", err
+	}
+	return raw, nil
+}
+
+// RevokeShortcut stops the device's Shortcut token from working.
+func (s *Service) RevokeShortcut(ctx context.Context, d *db.Device) error {
+	return s.DB.Write().SetShortcutHash(ctx, d.ID, nil)
 }
 
 // Revoke revokes a device and closes its connections at once.

@@ -8,6 +8,8 @@ export interface Device {
   online: boolean
   lastSeenAt?: number
   createdAt: number
+  /** Only on this device's own view of itself. */
+  hasShortcut?: boolean
 }
 
 export interface Item {
