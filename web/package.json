@@ -12,7 +12,7 @@
     "icons": "pwa-assets-generator"
   },
   "dependencies": {
-    "@tanstack/react-query": "^5.108.4",
+    "@tanstack/react-query": "^5.108.6",
     "idb-keyval": "^6.3.0",
     "motion": "^15.0.1",
     "qrcode": "^1.5.4",
